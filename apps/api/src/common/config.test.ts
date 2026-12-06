@@ -203,4 +203,193 @@ describe("loadConfig", () => {
     expect(config.authEnabled).toBe(false);
     expect(config.sessionSecret).toBe("");
   });
+
+  it("preserves defaults, numeric coercion, and URL/origin slash trimming under Zod 4", () => {
+    const defaults = loadConfig(baseEnv);
+    expect(defaults).toMatchObject({
+      port: 8080,
+      cloudBaseUrl: "https://api.firecrawl.dev",
+      selfHostedBaseUrl: "http://127.0.0.1:3002",
+      requestTimeoutMs: 120_000,
+      maxBodyBytes: 5_242_880,
+      adminOrigin: "",
+      apiOrigin: "",
+    });
+
+    const custom = loadConfig({
+      ...baseEnv,
+      PORT: "9090",
+      FIRECRAWL_CLOUD_BASE_URL: "https://cloud.example.com///",
+      ADMIN_ORIGIN: " https://admin.example.com/ ",
+      API_ORIGIN: "https://api.example.com/",
+      API_REQUEST_TIMEOUT_MS: "45000",
+      API_MAX_BODY_BYTES: "1048576",
+    });
+    expect(custom).toMatchObject({
+      port: 9090,
+      cloudBaseUrl: "https://cloud.example.com",
+      adminOrigin: "https://admin.example.com",
+      apiOrigin: "https://api.example.com",
+      requestTimeoutMs: 45_000,
+      maxBodyBytes: 1_048_576,
+    });
+  });
+
+  it("rejects malformed URLs, ports, encryption keys, and missing required auth fields", () => {
+    expect(() => loadConfig({ ...baseEnv, DATABASE_URL: "" })).toThrow(/DATABASE_URL is required/);
+    expect(() => loadConfig({ ...baseEnv, FIRECRAWL_KEYS_ENCRYPTION_KEY: "bad" })).toThrow(
+      /must be a 64-character hex string/,
+    );
+    expect(() => loadConfig({ ...baseEnv, ADMIN_PASSWORD: "" })).toThrow(
+      /ADMIN_PASSWORD is required/,
+    );
+    expect(() => loadConfig({ ...baseEnv, PORT: "0" })).toThrow();
+    expect(() => loadConfig({ ...baseEnv, PORT: "abc" })).toThrow();
+    expect(() => loadConfig({ ...baseEnv, FIRECRAWL_CLOUD_BASE_URL: "not-a-url" })).toThrow();
+    expect(() => loadConfig({ ...baseEnv, REDIS_URL: "not-a-url" })).toThrow();
+  });
+
+  it("preserves Zod 3 URL acceptance and normalization across cloud, self-hosted, and Redis URLs", () => {
+    // Nonbreaking-space-padded upstream URLs fail; outer ASCII whitespace on upstream URLs is preserved.
+    expect(() =>
+      loadConfig({ ...baseEnv, FIRECRAWL_CLOUD_BASE_URL: "\u00a0https://cloud.example.com/" }),
+    ).toThrow();
+    expect(() =>
+      loadConfig({ ...baseEnv, FIRECRAWL_SELF_HOSTED_URL: "\u00a0http://self.example:3002/" }),
+    ).toThrow();
+
+    const spaced = loadConfig({
+      ...baseEnv,
+      FIRECRAWL_CLOUD_BASE_URL: " https://cloud.example.com/ ",
+      FIRECRAWL_SELF_HOSTED_URL: " http://self.example:3002/ ",
+      REDIS_URL: " redis://localhost:6379 ",
+    });
+    expect(spaced.cloudBaseUrl).toBe(" https://cloud.example.com/ ");
+    expect(spaced.selfHostedBaseUrl).toBe(" http://self.example:3002/ ");
+    expect(spaced.redisUrl).toBe("redis://localhost:6379");
+
+    // Embedded tabs are not silently stripped.
+    const tabbed = loadConfig({
+      ...baseEnv,
+      FIRECRAWL_CLOUD_BASE_URL: "https://cl\toud.example.com///",
+      FIRECRAWL_SELF_HOSTED_URL: "http://se\tlf.example:3002/",
+      REDIS_URL: "redis://local\thost:6379",
+    });
+    expect(tabbed.cloudBaseUrl).toBe("https://cl\toud.example.com");
+    expect(tabbed.selfHostedBaseUrl).toBe("http://se\tlf.example:3002");
+    expect(tabbed.redisUrl).toBe("redis://local\thost:6379");
+  });
+
+  it("preserves Zod 3 integer bounds (including 9007199254740992) and rejects fractional values", () => {
+    const overMaxSafe = "9007199254740992";
+    const parsed = loadConfig({
+      ...baseEnv,
+      PORT: overMaxSafe,
+      API_REQUEST_TIMEOUT_MS: overMaxSafe,
+      API_MAX_BODY_BYTES: overMaxSafe,
+      SELF_HOSTED_BREAKER_FAILURE_THRESHOLD: overMaxSafe,
+      SELF_HOSTED_BREAKER_COOLDOWN_MS: overMaxSafe,
+    });
+    expect(parsed.port).toBe(9007199254740992);
+    expect(parsed.requestTimeoutMs).toBe(9007199254740992);
+    expect(parsed.maxBodyBytes).toBe(9007199254740992);
+    expect(parsed.selfHostedBreakerFailureThreshold).toBe(9007199254740992);
+    expect(parsed.selfHostedBreakerCooldownMs).toBe(9007199254740992);
+
+    const legacyAliases = loadConfig({
+      ...baseEnv,
+      GATEWAY_REQUEST_TIMEOUT_MS: overMaxSafe,
+      GATEWAY_MAX_BODY_BYTES: overMaxSafe,
+    });
+    expect(legacyAliases.requestTimeoutMs).toBe(9007199254740992);
+    expect(legacyAliases.maxBodyBytes).toBe(9007199254740992);
+
+    // RESPONSE_CACHE_MAX_BYTES remains explicitly capped; fractional values fail everywhere.
+    expect(() => loadConfig({ ...baseEnv, RESPONSE_CACHE_MAX_BYTES: overMaxSafe })).toThrow();
+    for (const envPatch of [
+      { PORT: "1.5" },
+      { API_REQUEST_TIMEOUT_MS: "1.5" },
+      { GATEWAY_REQUEST_TIMEOUT_MS: "1.5" },
+      { API_MAX_BODY_BYTES: "1.5" },
+      { GATEWAY_MAX_BODY_BYTES: "1.5" },
+      { SELF_HOSTED_BREAKER_FAILURE_THRESHOLD: "1.5" },
+      { SELF_HOSTED_BREAKER_COOLDOWN_MS: "1.5" },
+      { RESPONSE_CACHE_MAX_BYTES: "1048576.5" },
+    ]) {
+      expect(() => loadConfig({ ...baseEnv, ...envPatch })).toThrow();
+    }
+  });
+
+  describe("mixed-invalid startup diagnostics match Zod 3", () => {
+    const mixedInvalidBase: NodeJS.ProcessEnv = {
+      DATABASE_URL: baseEnv.DATABASE_URL,
+      FIRECRAWL_KEYS_ENCRYPTION_KEY: baseEnv.FIRECRAWL_KEYS_ENCRYPTION_KEY,
+      METRICS_TOKEN: "short",
+      ADMIN_EMAIL: "",
+      ADMIN_PASSWORD: "",
+      SESSION_SECRET: "",
+    };
+    const appDiagnostics = [
+      /METRICS_TOKEN must be at least 16 characters/,
+      /ADMIN_EMAIL is required/,
+      /ADMIN_PASSWORD is required/,
+      /SESSION_SECRET is required/,
+    ];
+
+    it.each<[string, NodeJS.ProcessEnv]>([
+      ["PORT=1e309", { PORT: "1e309" }],
+      ["PORT=1.5", { PORT: "1.5" }],
+      ["PORT=0", { PORT: "0" }],
+      ["API_REQUEST_TIMEOUT_MS=1e309", { API_REQUEST_TIMEOUT_MS: "1e309" }],
+      ["GATEWAY_REQUEST_TIMEOUT_MS=1e309", { GATEWAY_REQUEST_TIMEOUT_MS: "1e309" }],
+      ["API_MAX_BODY_BYTES=1e309", { API_MAX_BODY_BYTES: "1e309" }],
+      ["GATEWAY_MAX_BODY_BYTES=1e309", { GATEWAY_MAX_BODY_BYTES: "1e309" }],
+      [
+        "SELF_HOSTED_BREAKER_FAILURE_THRESHOLD=1e309",
+        { SELF_HOSTED_BREAKER_FAILURE_THRESHOLD: "1e309" },
+      ],
+      ["SELF_HOSTED_BREAKER_FAILURE_THRESHOLD=-1", { SELF_HOSTED_BREAKER_FAILURE_THRESHOLD: "-1" }],
+      ["SELF_HOSTED_BREAKER_COOLDOWN_MS=1e309", { SELF_HOSTED_BREAKER_COOLDOWN_MS: "1e309" }],
+      ["RESPONSE_CACHE_MAX_BYTES=1e309", { RESPONSE_CACHE_MAX_BYTES: "1e309" }],
+      ["RESPONSE_CACHE_MAX_BYTES=1000", { RESPONSE_CACHE_MAX_BYTES: "1000" }],
+      ["REDIS_URL=bad", { REDIS_URL: "bad" }],
+    ])("keeps app-authored auth and metrics diagnostics for %s", (_label, patch) => {
+      let message = "";
+      try {
+        loadConfig({ ...mixedInvalidBase, ...patch });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).not.toBe("");
+      for (const pattern of appDiagnostics) expect(message).toMatch(pattern);
+    });
+
+    it("shadows an invalid legacy alias when the primary API variable is valid", () => {
+      const parsed = loadConfig({
+        ...baseEnv,
+        API_REQUEST_TIMEOUT_MS: "45000",
+        GATEWAY_REQUEST_TIMEOUT_MS: "1e309",
+        API_MAX_BODY_BYTES: "2097152",
+        GATEWAY_MAX_BODY_BYTES: "abc",
+      });
+      expect(parsed.requestTimeoutMs).toBe(45_000);
+      expect(parsed.maxBodyBytes).toBe(2_097_152);
+    });
+
+    it.each<[string, NodeJS.ProcessEnv]>([
+      ["PORT=abc (NaN)", { PORT: "abc" }],
+      ["API_REQUEST_TIMEOUT_MS=abc (NaN)", { API_REQUEST_TIMEOUT_MS: "abc" }],
+      ["FIRECRAWL_CLOUD_BASE_URL=bad", { FIRECRAWL_CLOUD_BASE_URL: "bad" }],
+      ["FIRECRAWL_SELF_HOSTED_URL=bad", { FIRECRAWL_SELF_HOSTED_URL: "bad" }],
+    ])("suppresses object-level auth and metrics refinement on %s", (_label, patch) => {
+      let message = "";
+      try {
+        loadConfig({ ...mixedInvalidBase, ...patch });
+      } catch (error) {
+        message = (error as Error).message;
+      }
+      expect(message).not.toBe("");
+      for (const pattern of appDiagnostics) expect(message).not.toMatch(pattern);
+    });
+  });
 });

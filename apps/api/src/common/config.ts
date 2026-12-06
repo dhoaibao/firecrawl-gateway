@@ -91,36 +91,77 @@ const optionalOrigin = z.preprocess((value) => {
   return String(value).trim().replace(/\/$/, "");
 }, z.string());
 
+function isValidUrl(value: string): boolean {
+  try {
+    new URL(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+const urlString = z.string().refine(
+  isValidUrl,
+  // Abort so .transform()/.superRefine() behavior matches Zod 3's invalid URL handling.
+  { abort: true, message: "Invalid url" },
+);
+
+function coercedInt(bound: (schema: z.ZodType<number>) => z.ZodType<number>, defaultValue: number) {
+  // Zod 4 rejects Infinity as invalid_type (aborting superRefine) and enforces safe integers
+  // on .int(); replicate Zod 3's Number.isInteger + non-aborting not_finite semantics.
+  const base = z
+    .custom<number>((value) => typeof value === "number" && !Number.isNaN(value), {
+      abort: true,
+      message: "Invalid input: expected number, received NaN",
+    })
+    .refine(Number.isFinite, { message: "Number must be finite" })
+    .refine(Number.isInteger, { message: "Expected integer, received float" });
+  return z.preprocess(
+    (value) => (value === undefined ? undefined : Number(value)),
+    bound(base).default(defaultValue),
+  );
+}
+
 const optionalRedisUrl = z.preprocess(
   (value) => {
     if (!value || String(value).trim() === "") return "";
     return String(value).trim();
   },
-  z.union([z.literal(""), z.string().url()]),
+  // Keep non-aborting so malformed REDIS_URL matches Zod 3 by letting superRefine report
+  // auth and metrics diagnostics too.
+  z.string().refine((value) => value === "" || isValidUrl(value), { message: "Invalid url" }),
 );
 
 const MIN_METRICS_TOKEN_LENGTH = 16;
 
 export const configSchema = z
   .object({
-    port: z.coerce.number().int().positive().default(8080),
-    cloudBaseUrl: z
-      .string()
-      .url()
+    port: coercedInt((s) => s.refine((n) => n > 0, "Number must be greater than 0"), 8080),
+    cloudBaseUrl: urlString
       .default("https://api.firecrawl.dev")
       .transform((value) => value.replace(/\/+$/, "")),
     // Firecrawl from deploy/firecrawl/docker-compose.yml (published on 127.0.0.1:3002 by default).
-    selfHostedBaseUrl: z
-      .string()
-      .url()
+    selfHostedBaseUrl: urlString
       .default("http://127.0.0.1:3002")
       .transform((value) => value.replace(/\/+$/, "")),
-    requestTimeoutMs: z.coerce.number().int().positive().default(120_000),
+    requestTimeoutMs: coercedInt(
+      (s) => s.refine((n) => n > 0, "Number must be greater than 0"),
+      120_000,
+    ),
     // Consecutive self-hosted failures (network error, 502/503/504) that open the
     // circuit breaker; 0 disables it. The circuit stays open for the cooldown.
-    selfHostedBreakerFailureThreshold: z.coerce.number().int().min(0).default(5),
-    selfHostedBreakerCooldownMs: z.coerce.number().int().positive().default(30_000),
-    maxBodyBytes: z.coerce.number().int().positive().default(5_242_880),
+    selfHostedBreakerFailureThreshold: coercedInt(
+      (s) => s.refine((n) => n >= 0, "Number must be greater than or equal to 0"),
+      5,
+    ),
+    selfHostedBreakerCooldownMs: coercedInt(
+      (s) => s.refine((n) => n > 0, "Number must be greater than 0"),
+      30_000,
+    ),
+    maxBodyBytes: coercedInt(
+      (s) => s.refine((n) => n > 0, "Number must be greater than 0"),
+      5_242_880,
+    ),
     authEnabled: boolFromEnv.default(true),
     databaseUrl: z.string().min(1, "DATABASE_URL is required"),
     sessionSecret: z.string().default(""),
@@ -149,12 +190,14 @@ export const configSchema = z
     metricsToken: z.string().default(""),
     // Memory bound of the response cache. Its TTL (and whether it is on at all) is the
     // `response_cache_ttl_seconds` setting on the admin Configure page.
-    responseCacheMaxBytes: z.coerce
-      .number()
-      .int()
-      .min(1_048_576)
-      .max(2_147_483_647)
-      .default(67_108_864),
+    responseCacheMaxBytes: coercedInt(
+      (s) =>
+        s.refine(
+          (n) => n >= 1_048_576 && n <= 2_147_483_647,
+          "RESPONSE_CACHE_MAX_BYTES must be between 1048576 and 2147483647",
+        ),
+      67_108_864,
+    ),
     redisUrl: optionalRedisUrl,
   })
   .superRefine((value, context) => {
