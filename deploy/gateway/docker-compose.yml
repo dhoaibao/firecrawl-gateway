@@ -19,6 +19,12 @@ x-api-image: &api-image ${IMAGE_PREFIX:?set IMAGE_PREFIX}-api:${IMAGE_TAG:?set I
 x-database-env: &database-env
   DATABASE_URL: postgresql://${POSTGRES_USER:-gateway}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-firecrawl_gateway}
 
+x-gateway-env: &gateway-env
+  <<: *database-env
+  # Pin proxy trust to the isolated web proxy container IP so a legacy TRUST_PROXY=true
+  # in .env cannot expose X-Forwarded-For to peers on the shared firecrawl network.
+  TRUST_PROXY: ${GATEWAY_WEB_IP:-172.30.250.10}
+
 services:
   postgres:
     # Pin the major version: the data directory is not compatible across majors.
@@ -41,7 +47,7 @@ services:
   gateway:
     image: *api-image
     env_file: .env
-    environment: *database-env
+    environment: *gateway-env
     restart: unless-stopped
     depends_on:
       postgres:
@@ -51,6 +57,7 @@ services:
     stop_grace_period: 130s
     networks:
       - default
+      - proxy
       - firecrawl
     healthcheck:
       test:
@@ -72,6 +79,9 @@ services:
     # Loopback only: the host nginx terminates TLS and proxies to this port.
     ports:
       - "127.0.0.1:${WEB_PORT:-8080}:8080"
+    networks:
+      proxy:
+        ipv4_address: ${GATEWAY_WEB_IP:-172.30.250.10}
     healthcheck:
       test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/"]
       interval: 10s
@@ -109,6 +119,11 @@ volumes:
   postgres_data:
 
 networks:
+  proxy:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${GATEWAY_PROXY_SUBNET:-172.30.250.0/28}
   firecrawl:
     name: ${FIRECRAWL_NETWORK:-firecrawl_backend}
     external: true
