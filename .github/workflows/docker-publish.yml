@@ -261,3 +261,12 @@ jobs:
               exit 1
             fi
           done
+          ssh deploy bash -s -- "$DEPLOY_PATH" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          if ! docker compose exec -T gateway node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/ready',{redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))" </dev/null; then
+            echo "::error::gateway /ready probe failed after deploy"
+            docker compose logs --tail 50 gateway </dev/null
+            exit 1
+          fi
+          REMOTE
