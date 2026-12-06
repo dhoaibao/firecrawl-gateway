@@ -1,15 +1,6 @@
 import { useEffect, useState } from "react";
 import { useLocation, Link } from "react-router-dom";
-import {
-  LayoutDashboard,
-  Key,
-  LogOut,
-  Menu,
-  Shield,
-  Settings,
-  KeyRound,
-  CreditCard,
-} from "lucide-react";
+import { LayoutDashboard, Key, LogOut, Menu, Settings, KeyRound, CreditCard } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useReturnFocus } from "@/hooks/useReturnFocus";
 import { useAuth } from "@/contexts/AuthContext";
@@ -47,8 +38,8 @@ export default function Sidebar() {
   const sidebarContent = (
     <>
       <div className="flex h-14 items-center gap-2.5 border-b border-white/[0.06] px-4">
-        <div className="flex size-8 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-3 text-muted-foreground">
-          <Shield className="size-4" />
+        <div className="flex size-8 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-3">
+          <img src="/logo.svg" alt="" className="size-5" />
         </div>
         <span className="text-sm font-semibold text-foreground">Firecrawl Gateway</span>
       </div>
@@ -105,8 +96,8 @@ export default function Sidebar() {
     <>
       <div className="fixed left-0 right-0 top-0 z-30 flex h-14 items-center justify-between border-b border-white/[0.06] bg-surface-2/90 px-4 backdrop-blur lg:hidden">
         <div className="flex items-center gap-2.5">
-          <div className="flex size-8 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-3 text-muted-foreground">
-            <Shield className="size-4" />
+          <div className="flex size-8 items-center justify-center rounded-lg border border-white/[0.08] bg-surface-3">
+            <img src="/logo.svg" alt="" className="size-5" />
           </div>
           <span className="text-sm font-semibold text-foreground">Firecrawl</span>
         </div>

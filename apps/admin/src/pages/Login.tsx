@@ -1,6 +1,6 @@
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { Shield, AlertCircle, Eye, EyeOff } from "lucide-react";
+import { AlertCircle, Eye, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/contexts/AuthContext";
@@ -56,7 +56,7 @@ export default function Login() {
         <div className="relative rounded-2xl border border-white/[0.08] bg-surface-2/80 p-8 shadow-[var(--shadow-modal)] backdrop-blur-xl">
           <div className="mb-8 flex flex-col items-center gap-4">
             <div className="relative flex size-14 items-center justify-center rounded-2xl border border-white/[0.08] bg-gradient-to-br from-white/[0.08] to-white/[0.02] shadow-[var(--shadow-card)]">
-              <Shield className="size-7 text-foreground" />
+              <img src="/logo.svg" alt="" className="relative z-10 size-8" />
               <div className="absolute inset-0 rounded-2xl bg-gradient-to-br from-info/10 to-transparent"></div>
             </div>
             <div className="text-center">
