@@ -22,7 +22,7 @@ This document is a lightweight checklist for an authorized maintainer preparing 
   git diff --check
   ```
 
-  If a check is not relevant or cannot run in the release environment, record that fact rather than implying it passed.
+  To also run the PostgreSQL migration smoke test locally (as `deploy.yml` does in CI against a disposable `postgres:17-alpine` service), point `MIGRATION_TEST_DATABASE_URL` at a disposable loopback `gateway_migration_test` database and run `bun run --cwd apps/api test:migration`; never point it at a real database. If a check is not relevant or cannot run in the release environment, record that fact rather than implying it passed.
 
 - Update `CHANGELOG.md` by changing `## [Unreleased]` to a verified version heading such as `## [X.Y.Z] - YYYY-MM-DD`, keeping only changes included in that version, then add a fresh empty `Unreleased` section above it.
 - Decide the version deliberately. If package manifest versions are changed for the release, keep the relevant workspace manifests consistent and include that change in the release notes.
@@ -41,10 +41,10 @@ The exact version, tag, and release are decisions for the maintainer; this check
 
 ## Verify deployments separately
 
-Verify the deployment that corresponds to the intended commit:
+`docker-publish.yml` checks that `postgres`, `gateway`, `web`, and `maintenance` are running and probes the internal gateway `/ready` endpoint (`HTTP 200`), while Compose healthchecks retain `/health` for container liveness. Separately verify the public deployment that corresponds to the intended commit:
 
 - Confirm `ADMIN_ORIGIN` and `API_ORIGIN` match the deployed public origin. The Docker deployment serves the admin and the API on one origin and does not use `VITE_API_BASE_URL`.
-- Check the API `/health` and `/ready` endpoints, then perform a minimal non-sensitive request through the intended gateway origin.
+- Check the public `/health` and `/ready` endpoints, then perform a minimal non-sensitive request through the intended gateway origin.
 - Confirm the root-hosted admin loads and can reach the API using the configured origin.
 - Confirm the `maintenance` container logged a successful call (`docker compose logs maintenance`) and review logs without exposing secrets.
 - Check the deployed `IMAGE_TAG` (`sha-<7 hex>`) matches the intended commit; roll back by re-running the workflow manually with an earlier tag.
@@ -53,7 +53,7 @@ Green GitHub checks do not prove that either app deployed successfully or that t
 
 ## Prisma migrations are separate
 
-A deployment applies pending Prisma migrations: `docker-publish.yml` stops the gateway and runs `prisma migrate deploy` on every deploy, so merging a migration to `main` is the cutover. Migrations are operationally sensitive and approval-gated, and API startup and builds never apply them. Treat the merge, or a manual `bun run db:migrate`, as the approval point:
+A deployment applies pending Prisma migrations: `docker-publish.yml` stops the gateway and runs `prisma migrate deploy` on every deploy, so merging a migration to `main` is the cutover. Migrations are operationally sensitive and approval-gated, and API startup and builds never apply them. The CI `test:migration` smoke step only validates migrations against disposable `postgres:17-alpine` test schemas and is separate from operational production migrations. Treat the merge, or a manual `bun run db:migrate`, as the approval point:
 
 - Stop any running API process first.
 - Take or verify an appropriate PostgreSQL backup (for the bundled container, `docker compose exec -T postgres pg_dump -U "$POSTGRES_USER" "$POSTGRES_DB" > backup.sql`) and use a migration-capable direct `DATABASE_URL`; do not use a transaction-only PgBouncer endpoint as-is.

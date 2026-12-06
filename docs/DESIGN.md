@@ -60,7 +60,7 @@ A dark-themed, data-dense administrative dashboard for operating a hybrid Firecr
 ## Layout System
 
 - **App shell:** fixed 240 px left sidebar (`w-60`) on desktop; mobile uses a top bar and drawer overlay.
-- **Router basename:** Admin UI is root-hosted (`BrowserRouter` uses the default `/` basename). API calls use `VITE_API_BASE_URL`.
+- **Router basename:** Admin UI is root-hosted (`BrowserRouter` uses the default `/` basename). API calls go through `apps/admin/src/lib/api.ts`, which defaults to same-origin `/admin/api/*` paths (used by the shipped Docker setup) and optionally prepends `VITE_API_BASE_URL` when hosted separately.
 - **Content max-width:** `max-w-[1680px]` centered with `mx-auto`.
 - **Content padding:** `px-4 py-4 lg:px-6`.
 - **Main content offset:** `pt-14 lg:pt-0` to clear the mobile top bar.
@@ -195,9 +195,8 @@ Use the components in `apps/admin/src/components/ui/`. Do not introduce new thir
 
 ### Dependencies to respect
 
-- `@radix-ui/react-select` and `@radix-ui/react-slot` back the Select and Button `asChild` behavior.
+- `radix-ui` backs the UI primitives (Dialog, AlertDialog, Select, Popover, Checkbox).
 - `react-day-picker` backs the shadcn Calendar; reuse `components/ui/calendar.tsx` rather than adding another date library.
-- `@dnd-kit/core`, `@dnd-kit/sortable`, and `@dnd-kit/utilities` support drag-to-reorder in the Configure page. Prefer these existing packages for future sortable UIs.
 
 ## Interaction States
 
@@ -243,7 +242,7 @@ Use the components in `apps/admin/src/components/ui/`. Do not introduce new thir
 8. **Toast feedback:** use `useToast()` for all async success/error feedback instead of inline alerts, except for persistent form-level errors.
 9. **Icons:** import from `lucide-react`; do not add new icon sets.
 10. **Routes:** pages are lazy-loaded in `App.tsx`; add new pages inside the authenticated layout unless they are public. Keep the admin root-hosted and use the API base helper for API calls.
-11. **Sortable lists:** reuse the existing `@dnd-kit` packages already used in Configure; do not add new drag-and-drop libraries.
+11. **Reorderable lists:** Configure uses accessible up/down `Button` controls rather than a drag-and-drop dependency; do not introduce a drag-and-drop library without explicit approval.
 12. **EmptyState actions** currently use a custom button styled like `Button default`; prefer migrating to the `Button` primitive for consistency.
 
 ## Verification Checklist
