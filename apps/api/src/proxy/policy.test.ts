@@ -2,8 +2,10 @@ import { describe, expect, it } from "vitest";
 import type { CloudKeyEntry } from "../common/types";
 import {
   chooseInitialBackend,
+  hasSensitiveHeaders,
   isCloudQuotaFallbackAllowed,
   isFallbackAllowed,
+  isSensitiveHeaderName,
   mayUseCloudKeys,
   requestNeedsCloud,
   selectKeyPools,
@@ -45,6 +47,21 @@ describe("routing policy", () => {
     const needsCloud = requestNeedsCloud("/v1/agent", null);
     expect(needsCloud.required).toBe(true);
     expect(chooseInitialBackend("self-hosted-first", needsCloud)).toBe("cloud");
+  });
+
+  it("detects sensitive credential names consistently in wire and body headers", () => {
+    for (const name of [
+      "Authorization",
+      "Cookie",
+      "X-API-Key",
+      "X-Trace-Token",
+      "x-client-secret",
+    ]) {
+      expect(isSensitiveHeaderName(name)).toBe(true);
+      expect(hasSensitiveHeaders({ [name]: "val" }, {})).toBe(true);
+      expect(hasSensitiveHeaders({}, { headers: { [name]: "val" } })).toBe(true);
+    }
+    expect(hasSensitiveHeaders({ "x-api-key": undefined, "x-trace": "1" }, {})).toBe(false);
   });
 
   it("only permits privacy-safe self-hosted fallback", () => {

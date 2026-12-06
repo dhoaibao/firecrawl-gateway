@@ -32,7 +32,7 @@ function makeRequest(overrides: Record<string, unknown> = {}): RequestWithContex
   } as unknown as RequestWithContext;
 }
 
-function makeReply(events: string[] = [], replyHeaders: Record<string, string> = {}) {
+function makeReply(events: string[] = [], replyHeaders: Record<string, string | string[]> = {}) {
   const raw = new Writable({
     write(_chunk, _encoding, callback) {
       callback();
@@ -659,7 +659,7 @@ describe("ProxyService", () => {
     [200, "streamed"],
     [404, "buffered"],
   ] as const)(
-    "keeps the gateway's X-RateLimit headers over the upstream's on a %s %s response",
+    "preserves gateway headers over colliding upstream headers and merges Vary on a %s %s response",
     async (status, _kind) => {
       const fetchMock = vi.fn().mockResolvedValue(
         new Response('{"success":true}', {
@@ -668,6 +668,8 @@ describe("ProxyService", () => {
             "content-type": "application/json",
             "X-RateLimit-Limit": "1000",
             "x-ratelimit-remaining": "999",
+            "X-Request-Id": "upstream-id",
+            Vary: "Accept-Encoding",
             "x-upstream-other": "kept",
           },
         }),
@@ -677,24 +679,31 @@ describe("ProxyService", () => {
         "x-ratelimit-limit": "300",
         "x-ratelimit-remaining": "42",
         "x-ratelimit-reset": "1790000000",
-        "x-request-id": "not-a-ratelimit-header",
+        "x-request-id": "gateway-req-id",
+        "access-control-allow-origin": "https://admin.example.com",
+        "x-custom-multi": ["a", "b"],
+        vary: "Origin",
       });
 
       await makeService().handle(makeRequest(), reply as never);
 
       const headers = (reply.raw.writeHead.mock.calls[0]?.[1] ??
-        reply.headers.mock.calls[0]?.[0]) as Record<string, string>;
+        reply.headers.mock.calls[0]?.[0]) as Record<string, string | string[]>;
       expect(headers).toMatchObject({
         "x-ratelimit-limit": "300",
         "x-ratelimit-remaining": "42",
         "x-ratelimit-reset": "1790000000",
+        "x-request-id": "gateway-req-id",
+        "access-control-allow-origin": "https://admin.example.com",
+        "x-custom-multi": ["a", "b"],
+        vary: "Accept-Encoding, Origin",
         "x-upstream-other": "kept",
       });
-      // The upstream's differently-cased duplicate is gone, and only X-RateLimit-* is copied.
+      // Differently-cased upstream duplicates are replaced, not duplicated.
       expect(Object.keys(headers).filter((name) => /^x-ratelimit-limit$/i.test(name))).toHaveLength(
         1,
       );
-      expect(headers).not.toHaveProperty("x-request-id");
+      expect(Object.keys(headers).filter((name) => /^x-request-id$/i.test(name))).toHaveLength(1);
     },
   );
 
@@ -1180,18 +1189,97 @@ describe("ProxyService routing outcomes", () => {
     });
 
     it("does not send a sensitive request to a fallback key after a self-hosted failure", async () => {
+      for (const headers of [
+        { cookie: "session=1" },
+        { "x-api-key": "secret-1" },
+        { "x-trace-token": "tok-1" },
+        { "x-client-secret": "sec-1" },
+      ]) {
+        const fetchMock = vi.fn().mockResolvedValue(new Response("unavailable", { status: 503 }));
+        vi.stubGlobal("fetch", fetchMock);
+        const credits = reservations();
+
+        const { reply, entry } = await run(cloudSettings(HYBRID_KEYS, "hybrid"), credits, {
+          headers,
+        });
+
+        expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["https://self.test/v1/test"]);
+        expect(credits.reserve).toHaveBeenCalledTimes(1);
+        expect(reply.code).toHaveBeenCalledWith(503);
+        expect(entry).toMatchObject({ backend_used: "self-hosted", fallback_used: true });
+      }
+    });
+
+    it("blocks self-hosted-first Cloud fallback for sensitive wire headers", async () => {
       const fetchMock = vi.fn().mockResolvedValue(new Response("unavailable", { status: 503 }));
       vi.stubGlobal("fetch", fetchMock);
-      const credits = reservations();
+      const credits = reservations(CLOUD_KEY);
 
-      const { reply, entry } = await run(cloudSettings(HYBRID_KEYS, "hybrid"), credits, {
-        headers: { cookie: "session=1" },
+      const { reply, entry } = await run(cloudSettings([CLOUD_KEY], "self-hosted-first"), credits, {
+        headers: { "x-api-key": "client-key", "x-trace-token": "trace-tok" },
       });
 
       expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["https://self.test/v1/test"]);
-      expect(credits.reserve).toHaveBeenCalledTimes(1);
+      expect(credits.reserve).not.toHaveBeenCalled();
       expect(reply.code).toHaveBeenCalledWith(503);
-      expect(entry).toMatchObject({ backend_used: "self-hosted", fallback_used: true });
+      expect(entry).toMatchObject({ backend_used: "self-hosted", fallback_used: false });
+    });
+
+    it("blocks self-hosted-first Cloud fallback for deeply nested sensitive headers and private URLs", async () => {
+      const depth = 12_000;
+      const rawJson = `${'{"n":'.repeat(depth)}{"headers":{"x-trace-token":"tok"},"url":"http://10.0.0.5/admin"}${"}".repeat(depth)}`;
+      const fetchMock = vi.fn().mockResolvedValue(new Response("unavailable", { status: 503 }));
+      vi.stubGlobal("fetch", fetchMock);
+      const credits = reservations(CLOUD_KEY);
+
+      const { reply, entry } = await run(cloudSettings([CLOUD_KEY], "self-hosted-first"), credits, {
+        headers: { "content-type": "application/json" },
+        body: Buffer.from(rawJson, "utf8"),
+        rawBody: Buffer.from(rawJson, "utf8"),
+      });
+
+      expect(fetchMock.mock.calls.map(([url]) => url)).toEqual(["https://self.test/v1/test"]);
+      expect(credits.reserve).not.toHaveBeenCalled();
+      expect(reply.code).toHaveBeenCalledWith(503);
+      expect(entry).toMatchObject({ backend_used: "self-hosted", fallback_used: false });
+    });
+
+    it("allows hybrid Cloud-required requests with sensitive headers or private targets to use reserve keys without touching self-hosted", async () => {
+      for (const scenario of ["no-primary", "exhausted-primary"] as const) {
+        const fetchMock =
+          scenario === "no-primary"
+            ? vi.fn().mockResolvedValue(new Response("ok", { status: 200 }))
+            : vi
+                .fn()
+                .mockResolvedValueOnce(new Response("quota exhausted", { status: 402 }))
+                .mockResolvedValueOnce(new Response("ok", { status: 200 }));
+        vi.stubGlobal("fetch", fetchMock);
+        const credits =
+          scenario === "no-primary"
+            ? reservations(null, FALLBACK_KEY)
+            : reservations(CLOUD_KEY, FALLBACK_KEY);
+
+        const { headers, entry } = await run(cloudSettings(HYBRID_KEYS, "hybrid"), credits, {
+          admin: { email: "admin@example.com" },
+          headers: {
+            cookie: "firecrawl.sid=gw-session",
+            "x-api-key": "upstream-secret",
+            "x-trace-token": "tok-123",
+          },
+          raw: { url: "/v1/agent" },
+          url: "/v1/agent",
+          body: { url: "http://10.0.0.5/internal" },
+        });
+
+        expect(fetchMock.mock.calls.every(([url]) => url === "https://cloud.test/v1/agent")).toBe(
+          true,
+        );
+        expect(bearers(fetchMock).at(-1)).toBe(`Bearer ${FALLBACK_KEY}`);
+        const lastInit = fetchMock.mock.calls.at(-1)?.[1] as RequestInit;
+        expect(lastInit.headers).not.toHaveProperty("cookie");
+        expect(headers["x-hybrid-firecrawl-fallback"]).toBe("true");
+        expect(entry).toMatchObject({ backend_used: "cloud", fallback_used: true });
+      }
     });
 
     it("starts on self-hosted and backs up to the fallback key when only fallback keys exist", async () => {
@@ -2136,6 +2224,148 @@ describe("ProxyService routing outcomes", () => {
 
       expect(fetchMock).toHaveBeenCalledTimes(10);
       expect(metrics.recordCircuitTransition).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("bounded upstream error buffering", () => {
+    const CAP = 64 * 1024;
+
+    it("passes an exact 64 KiB error body through unchanged", async () => {
+      const exactBody = "x".repeat(CAP);
+      vi.stubGlobal(
+        "fetch",
+        vi.fn().mockResolvedValue(
+          new Response(exactBody, {
+            status: 422,
+            headers: {
+              "content-type": "text/plain",
+              etag: '"exact"',
+              "repr-digest": "sha-256=:AAAA:",
+            },
+          }),
+        ),
+      );
+      const reply = makeReply();
+
+      await makeService().handle(makeRequest(), reply as never);
+
+      expect(reply.code).toHaveBeenCalledWith(422);
+      const headers = reply.headers.mock.calls[0]?.[0] as Record<string, string>;
+      expect(headers["content-type"]).toBe("text/plain");
+      expect(headers.etag).toBe('"exact"');
+      expect(headers["repr-digest"]).toBe("sha-256=:AAAA:");
+      expect(headers["content-length"]).toBe(String(CAP));
+      expect((reply.send.mock.calls[0]?.[0] as Buffer).toString("utf8")).toBe(exactBody);
+    });
+
+    it("cancels single-chunk and multi-chunk oversized error bodies and rebuilds valid bounded JSON", async () => {
+      for (const mode of ["single-chunk", "multi-chunk"] as const) {
+        let pulled = 0;
+        let cancelled = false;
+        const stream = new ReadableStream<Uint8Array>(
+          {
+            pull(controller) {
+              pulled += 1;
+              if (mode === "single-chunk") {
+                controller.enqueue(new Uint8Array(CAP + 512).fill(97));
+                return;
+              }
+              // Five 40 KiB chunks: chunks 3..5 must never be pulled after chunk 2 crosses 64 KiB.
+              if (pulled <= 5) controller.enqueue(new Uint8Array(40 * 1024).fill(98));
+              else controller.close();
+            },
+            cancel() {
+              cancelled = true;
+            },
+          },
+          new CountQueuingStrategy({ highWaterMark: 0 }),
+        );
+        vi.stubGlobal(
+          "fetch",
+          vi.fn().mockResolvedValue(
+            new Response(stream, {
+              status: 400,
+              headers: {
+                "content-type": "text/html",
+                etag: '"stale"',
+                "repr-digest": "sha-256=:BBBB:",
+                "last-modified": "Wed, 21 Oct 2015 07:28:00 GMT",
+              },
+            }),
+          ),
+        );
+        const reply = makeReply();
+
+        await makeService().handle(makeRequest(), reply as never);
+
+        expect(cancelled).toBe(true);
+        if (mode === "multi-chunk") expect(pulled).toBe(2);
+        expect(reply.code).toHaveBeenCalledWith(400);
+        const headers = reply.headers.mock.calls[0]?.[0] as Record<string, string>;
+        expect(headers["content-type"]).toBe("application/json; charset=utf-8");
+        expect(headers.etag).toBeUndefined();
+        expect(headers["repr-digest"]).toBeUndefined();
+        expect(headers["last-modified"]).toBeUndefined();
+        const sent = reply.send.mock.calls[0]?.[0] as Buffer;
+        expect(headers["content-length"]).toBe(String(sent.length));
+        expect(JSON.parse(sent.toString("utf8"))).toMatchObject({
+          success: false,
+          truncated: true,
+        });
+      }
+    });
+
+    it("classifies fallback using only the retained 64 KiB prefix", async () => {
+      const key = "fc_cloud_key_1234567890";
+      const encrypted = encryptSettingValue(
+        JSON.stringify([key]),
+        config.firecrawlKeysEncryptionKey,
+      );
+      const settings = settingsWith(
+        { firecrawl_api_keys: { key: "firecrawl_api_keys", value: encrypted } },
+        "self-hosted-first",
+      );
+
+      // Marker inside prefix -> triggers fallback to Cloud.
+      const prefixStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(Buffer.from('{"error":"actions not supported"}'));
+          controller.enqueue(new Uint8Array(CAP).fill(120));
+          controller.close();
+        },
+      });
+      const credits1 = makeCredits();
+      credits1.reserve.mockResolvedValue({ key, keyId: "k1", amount: 1, source: "local" });
+      const fetch1 = vi
+        .fn()
+        .mockResolvedValueOnce(new Response(prefixStream, { status: 400 }))
+        .mockResolvedValueOnce(new Response('{"ok":true}', { status: 200 }));
+      vi.stubGlobal("fetch", fetch1);
+      await makeService(settings, undefined, credits1).handle(makeRequest(), makeReply() as never);
+      expect(fetch1).toHaveBeenCalledTimes(2);
+
+      // Marker only after 64 KiB -> unread, no fallback, bounded truncation JSON returned.
+      const tailStream = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new Uint8Array(CAP).fill(120));
+          controller.enqueue(Buffer.from("not supported"));
+          controller.close();
+        },
+      });
+      const credits2 = makeCredits();
+      const fetch2 = vi.fn().mockResolvedValueOnce(new Response(tailStream, { status: 400 }));
+      vi.stubGlobal("fetch", fetch2);
+      const reply2 = makeReply();
+      await makeService(settings, undefined, credits2).handle(makeRequest(), reply2 as never);
+      expect(fetch2).toHaveBeenCalledTimes(1);
+      expect(credits2.reserve).not.toHaveBeenCalled();
+      expect(reply2.code).toHaveBeenCalledWith(400);
+      expect(JSON.parse((reply2.send.mock.calls[0]?.[0] as Buffer).toString("utf8"))).toMatchObject(
+        {
+          success: false,
+          truncated: true,
+        },
+      );
     });
   });
 });

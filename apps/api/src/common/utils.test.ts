@@ -163,4 +163,24 @@ describe("walk and findObjectsByKey", () => {
     expect(findObjectsByKey(body, "headers")).toEqual([{ x: 1 }, { y: 2 }, "h"]);
     expect(findObjectsByKey([{ headers: 1 }], "headers")).toEqual([1]);
   });
+
+  it("walks deeply nested objects and arrays without overflowing the stack", () => {
+    const depth = 25_000;
+    let leaf: Record<string, unknown> = {
+      url: "http://10.0.0.5/secret",
+      headers: { "x-api-key": "k" },
+    };
+    for (let i = 0; i < depth; i += 1) {
+      leaf = i % 2 === 0 ? { nested: leaf } : { items: [leaf] };
+    }
+
+    let visited = 0;
+    walk(leaf, () => {
+      visited += 1;
+    });
+
+    expect(visited).toBeGreaterThan(depth);
+    expect(findObjectsByKey(leaf, "headers")).toEqual([{ "x-api-key": "k" }]);
+    expect(hasPrivateTargetUrl(collectPrivacyTargetUrls(leaf))).toBe(true);
+  });
 });

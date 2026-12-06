@@ -33,25 +33,34 @@ const cloudOnlyPathPatterns = [
   /^\/v\d+\/search\/[^/]+\/feedback(?:\/|$)/,
 ];
 
+/**
+ * Credential-bearing header names that restrict falling back from self-hosted
+ * to Cloud whether sent as HTTP wire headers or inside JSON body `headers`.
+ */
+export function isSensitiveHeaderName(key: string): boolean {
+  const lower = key.toLowerCase();
+  return (
+    lower === "authorization" ||
+    lower === "cookie" ||
+    lower === "x-api-key" ||
+    lower.includes("token") ||
+    lower.includes("secret")
+  );
+}
+
 export function hasSensitiveHeaders(
   headers: Record<string, string | string[] | undefined>,
   jsonBody: unknown,
 ): boolean {
-  const normalizedKeys = new Set(Object.keys(headers).map((key) => key.toLowerCase()));
-  if (normalizedKeys.has("authorization") || normalizedKeys.has("cookie")) return true;
+  for (const [key, value] of Object.entries(headers)) {
+    if (value !== undefined && isSensitiveHeaderName(key)) return true;
+  }
 
   const bodyHeaders = findObjectsByKey(jsonBody, "headers");
   for (const item of bodyHeaders) {
     if (!item || typeof item !== "object") continue;
     for (const key of Object.keys(item as Record<string, unknown>)) {
-      const lower = key.toLowerCase();
-      if (
-        lower === "authorization" ||
-        lower === "cookie" ||
-        lower === "x-api-key" ||
-        lower.includes("token") ||
-        lower.includes("secret")
-      ) {
+      if (isSensitiveHeaderName(key)) {
         return true;
       }
     }
@@ -142,6 +151,12 @@ export function selectKeyPools(
   };
 }
 
+/**
+ * Whether self-hosted-to-Cloud fallback is allowed for this request.
+ * Only governs escalation from self-hosted to Cloud (including `hybrid` reserve
+ * after a self-hosted failure); Cloud-required requests route directly to Cloud
+ * (and `hybrid` reserve Cloud keys) without touching self-hosted.
+ */
 export function isFallbackAllowed(routeMode: RouteMode, privacy: PrivacyFlags): boolean {
   if (routeMode !== "self-hosted-first" && routeMode !== "hybrid") return false;
   if (privacy.hasSensitiveHeaders) return false;

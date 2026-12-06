@@ -7,7 +7,7 @@ import cors from "@fastify/cors";
 import helmet from "@fastify/helmet";
 import rawBody from "fastify-raw-body";
 import { AppModule } from "./app.module";
-import { loadConfig } from "./common/config";
+import { compileTrustProxy, loadConfig } from "./common/config";
 import { RateLimitMiddleware } from "./common/rate-limit.middleware";
 import { randomUUID } from "node:crypto";
 
@@ -15,7 +15,7 @@ export async function createApp(): Promise<NestFastifyApplication> {
   const config = loadConfig();
   const adapter = new FastifyAdapter({
     bodyLimit: config.maxBodyBytes,
-    trustProxy: config.trustProxy,
+    trustProxy: compileTrustProxy(config.trustProxy),
     logger: { level: config.logLevel },
   });
   const app = await NestFactory.create<NestFastifyApplication>(AppModule, adapter, {

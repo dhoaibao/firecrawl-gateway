@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { loadConfig } from "./config";
+import { compileTrustProxy, loadConfig } from "./config";
 
 const baseEnv: NodeJS.ProcessEnv = {
   DATABASE_URL: "postgresql://localhost/firecrawl",
@@ -46,12 +46,55 @@ describe("loadConfig", () => {
     expect(loadConfig({ ...baseEnv, TRUST_PROXY: value }).trustProxy).toBe(expected);
   });
 
-  it.each(["10.0.0.1", "2", "maybe", "loopback"])(
-    "fails startup for the unrecognized TRUST_PROXY=%j",
-    (value) => {
-      expect(() => loadConfig({ ...baseEnv, TRUST_PROXY: value })).toThrow(/TRUST_PROXY/);
-    },
-  );
+  it.each([
+    ["10.0.0.1", ["10.0.0.1"]],
+    ["127.0.0.1, 172.30.250.10/32", ["127.0.0.1", "172.30.250.10/32"]],
+    ["::1, fd00::/64", ["::1", "fd00::/64"]],
+    ["0.0.0.0/0", ["0.0.0.0/0"]],
+    ["::/0", ["::/0"]],
+    ["::192.0.2.1", ["::192.0.2.1"]],
+    ["::192.0.2.0/120", ["::192.0.2.0/120"]],
+    ["::ffff:192.0.2.1", ["::ffff:192.0.2.1"]],
+  ])("parses IP/CIDR TRUST_PROXY=%j as %j", (value, expected) => {
+    expect(loadConfig({ ...baseEnv, TRUST_PROXY: value }).trustProxy).toEqual(expected);
+  });
+
+  it("compiles TRUST_PROXY lists into a BlockList predicate matching equivalent IPv6 spellings and rejecting zones", () => {
+    expect(compileTrustProxy(false)).toBe(false);
+    expect(compileTrustProxy(true)).toBe(true);
+    const matcher = compileTrustProxy(["198.51.100.1", "::192.0.2.0/120"]) as (
+      addr: string,
+    ) => boolean;
+    expect(matcher("198.51.100.1")).toBe(true);
+    expect(matcher("::ffff:198.51.100.1")).toBe(true);
+    expect(matcher("::192.0.2.1")).toBe(true);
+    expect(matcher("::c000:201")).toBe(true);
+    expect(matcher("192.0.2.1")).toBe(false);
+    expect(matcher("::ffff:192.0.2.1")).toBe(false);
+    expect(matcher("fe80::1%eth0")).toBe(false);
+    expect(matcher("")).toBe(false);
+    expect(matcher("not-an-ip")).toBe(false);
+  });
+
+  it.each([
+    "2",
+    "maybe",
+    "loopback",
+    "10.0.0.1,",
+    ",10.0.0.1",
+    "10.0.0.1, ,10.0.0.2",
+    "10.0.0.1/33",
+    "::1/129",
+    "10.0.0.1/08",
+    "10.0.0.1/-1",
+    "999.0.0.1",
+    "10.0.0.1/1/2",
+    "fe80::1%eth0",
+    "fe80::1%en0.1",
+    "fe80::1%eth0/64",
+  ])("fails startup for the malformed or unsupported TRUST_PROXY=%j", (value) => {
+    expect(() => loadConfig({ ...baseEnv, TRUST_PROXY: value })).toThrow(/TRUST_PROXY/);
+  });
 
   it("exposes NODE_ENV through config, empty when unset", () => {
     expect(loadConfig({ ...baseEnv, NODE_ENV: "production" }).nodeEnv).toBe("production");

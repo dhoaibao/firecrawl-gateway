@@ -1,10 +1,10 @@
-import { Inject, Injectable, OnModuleDestroy, OnModuleInit } from "@nestjs/common";
+import { Inject, Injectable, OnApplicationShutdown, OnModuleInit } from "@nestjs/common";
 import { PrismaClient } from "@prisma/client";
 import { API_CONFIG } from "../common/config.provider";
 import type { ApiConfig } from "../common/config";
 
 @Injectable()
-export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
+export class PrismaService extends PrismaClient implements OnModuleInit, OnApplicationShutdown {
   constructor(@Inject(API_CONFIG) config: ApiConfig) {
     super({ datasources: { db: { url: config.databaseUrl } } });
   }
@@ -14,7 +14,9 @@ export class PrismaService extends PrismaClient implements OnModuleInit, OnModul
     // while /ready accurately reports database reachability.
   }
 
-  async onModuleDestroy(): Promise<void> {
+  // Disconnect in OnApplicationShutdown so every module's OnModuleDestroy drain
+  // (audit queue, per-key counters, per-IP rate limiter) completes first.
+  async onApplicationShutdown(): Promise<void> {
     await this.$disconnect();
   }
 }

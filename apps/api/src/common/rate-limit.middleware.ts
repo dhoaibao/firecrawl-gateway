@@ -1,4 +1,4 @@
-import { Injectable, Inject } from "@nestjs/common";
+import { Injectable, Inject, OnModuleDestroy } from "@nestjs/common";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { API_CONFIG } from "./config.provider";
 import type { ApiConfig } from "./config";
@@ -26,7 +26,7 @@ function isExemptPath(url: string): boolean {
  * request and response, which have neither `reply.header` nor the original URL.
  */
 @Injectable()
-export class RateLimitMiddleware {
+export class RateLimitMiddleware implements OnModuleDestroy {
   private readonly counter: RateLimitCounter;
 
   constructor(
@@ -35,6 +35,10 @@ export class RateLimitMiddleware {
     private readonly metrics: MetricsService,
   ) {
     this.counter = new RateLimitCounter(prisma);
+  }
+
+  async onModuleDestroy(): Promise<void> {
+    await this.counter.drain();
   }
 
   /** Fastify `onRequest` hook: resolves once the request may continue or a 429 was sent. */

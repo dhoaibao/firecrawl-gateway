@@ -1,3 +1,4 @@
+import { BlockList, isIP } from "node:net";
 import { z } from "zod";
 
 // Unset or blank means the default (true). Blank must never read as false: a bare `AUTH_ENABLED=`
@@ -11,17 +12,78 @@ const boolFromEnv = z.preprocess((value) => {
   return value;
 }, z.boolean());
 
+const CIDR_PREFIX_RE = /^(0|[1-9]\d*)$/;
+
+function isValidTrustProxyEntry(entry: string): boolean {
+  // Reject IPv6 zone-scoped literals (%eth0, %en0.1): node:net.BlockList ignores zone
+  // boundaries, so scoped trust cannot be enforced per-interface.
+  if (entry.includes("%")) return false;
+  const slashIndex = entry.indexOf("/");
+  if (slashIndex === -1) return isIP(entry) !== 0;
+  if (entry.indexOf("/", slashIndex + 1) !== -1) return false;
+  const address = entry.slice(0, slashIndex);
+  const prefixText = entry.slice(slashIndex + 1);
+  if (!CIDR_PREFIX_RE.test(prefixText)) return false;
+  const prefix = Number(prefixText);
+  const version = isIP(address);
+  if (version === 4) return prefix >= 0 && prefix <= 32;
+  if (version === 6) return prefix >= 0 && prefix <= 128;
+  return false;
+}
+
+/**
+ * Compiles `config.trustProxy` for Fastify using `node:net.BlockList` for IP/CIDR
+ * lists so both configured entries and incoming socket/forwarded addresses follow
+ * exact OS/libuv IPv4/IPv6 semantics (avoiding @fastify/proxy-addr's ::a.b.c.d quirk).
+ */
+export function compileTrustProxy(
+  trustProxy: boolean | string[],
+): boolean | ((address: string) => boolean) {
+  if (typeof trustProxy === "boolean") return trustProxy;
+  const blockList = new BlockList();
+  for (const entry of trustProxy) {
+    const slashIndex = entry.indexOf("/");
+    if (slashIndex === -1) {
+      blockList.addAddress(entry, isIP(entry) === 6 ? "ipv6" : "ipv4");
+    } else {
+      const address = entry.slice(0, slashIndex);
+      const prefix = Number(entry.slice(slashIndex + 1));
+      blockList.addSubnet(address, prefix, isIP(address) === 6 ? "ipv6" : "ipv4");
+    }
+  }
+  return (address: string): boolean => {
+    if (!address || address.includes("%")) return false;
+    const version = isIP(address);
+    if (version === 4) return blockList.check(address, "ipv4");
+    if (version === 6) return blockList.check(address, "ipv6");
+    return false;
+  };
+}
+
 // Unlike `boolFromEnv`, unset means off, and an unrecognized value fails startup: a typo or
-// an IP must not silently leave every client sharing the reverse proxy's address.
+// a hop count must not silently leave every client sharing the reverse proxy's address.
 const trustProxyFromEnv = z.preprocess(
   (value) => {
     if (value === undefined) return false;
-    const normalized = String(value).trim().toLowerCase();
+    const raw = String(value).trim();
+    const normalized = raw.toLowerCase();
     if (["", "false", "0", "no", "off"].includes(normalized)) return false;
     if (["true", "1", "yes", "on"].includes(normalized)) return true;
+    const entries = raw.split(",").map((entry) => entry.trim());
+    if (
+      entries.length > 0 &&
+      entries.every((entry) => entry.length > 0 && isValidTrustProxyEntry(entry))
+    ) {
+      return entries;
+    }
     return value;
   },
-  z.boolean({ message: "TRUST_PROXY must be true or false" }),
+  z.custom<boolean | string[]>(
+    (parsed) => typeof parsed === "boolean" || (Array.isArray(parsed) && parsed.length > 0),
+    {
+      message: "TRUST_PROXY must be a boolean or a comma-separated list of IP/CIDR entries",
+    },
+  ),
 );
 
 const optionalOrigin = z.preprocess((value) => {

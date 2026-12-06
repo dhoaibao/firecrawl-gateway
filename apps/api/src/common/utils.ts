@@ -5,11 +5,16 @@ export function nowIso(): string {
 }
 
 export function walk(value: unknown, visit: (value: unknown) => void): void {
-  visit(value);
-  if (Array.isArray(value)) {
-    for (const item of value) walk(item, visit);
-  } else if (value && typeof value === "object") {
-    for (const item of Object.values(value)) walk(item, visit);
+  const stack: unknown[] = [value];
+  while (stack.length > 0) {
+    const current = stack.pop();
+    visit(current);
+    if (Array.isArray(current)) {
+      for (let i = current.length - 1; i >= 0; i -= 1) stack.push(current[i]);
+    } else if (current && typeof current === "object") {
+      const children = Object.values(current);
+      for (let i = children.length - 1; i >= 0; i -= 1) stack.push(children[i]);
+    }
   }
 }
 

@@ -73,6 +73,80 @@ const PROXY_SETTING_KEYS = [
 ] as const;
 const RETRYABLE_CLOUD_STATUS = new Set([401, 402, 403, 429]);
 const CLOUD_CAPACITY_STATUS = new Set([402, 429]);
+const MAX_ERROR_BODY_BYTES = 64 * 1024;
+const STALE_BODY_HEADERS = new Set([
+  "content-type",
+  "etag",
+  "content-md5",
+  "digest",
+  "content-digest",
+  "repr-digest",
+  "content-range",
+  "accept-ranges",
+  "last-modified",
+]);
+
+type InternalProxyResult = ProxyResult & { bodyTruncated?: boolean };
+
+async function readBoundedErrorBody(
+  body: ReadableStream<Uint8Array> | null,
+  limitBytes = MAX_ERROR_BODY_BYTES,
+): Promise<{ buffer: Buffer; truncated: boolean }> {
+  if (!body) return { buffer: Buffer.alloc(0), truncated: false };
+  const reader = body.getReader();
+  const chunks: Buffer[] = [];
+  let totalBytes = 0;
+  let truncated = false;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value || value.byteLength === 0) continue;
+      const remaining = limitBytes - totalBytes;
+      if (remaining <= 0) {
+        truncated = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      if (value.byteLength > remaining) {
+        chunks.push(Buffer.from(value.subarray(0, remaining)));
+        totalBytes = limitBytes;
+        truncated = true;
+        await reader.cancel().catch(() => undefined);
+        break;
+      }
+      chunks.push(Buffer.from(value));
+      totalBytes += value.byteLength;
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return { buffer: Buffer.concat(chunks, totalBytes), truncated };
+}
+
+function mergeVaryValues(
+  ...values: Array<string | string[] | number | undefined>
+): string | undefined {
+  const seen = new Set<string>();
+  const tokens: string[] = [];
+  for (const raw of values) {
+    if (raw === undefined) continue;
+    const parts = Array.isArray(raw) ? raw : [String(raw)];
+    for (const part of parts) {
+      for (const token of part.split(",")) {
+        const trimmed = token.trim();
+        if (!trimmed) continue;
+        const lower = trimmed.toLowerCase();
+        if (lower === "*") return "*";
+        if (!seen.has(lower)) {
+          seen.add(lower);
+          tokens.push(trimmed);
+        }
+      }
+    }
+  }
+  return tokens.length ? tokens.join(", ") : undefined;
+}
 
 type ProxySettings = Record<(typeof PROXY_SETTING_KEYS)[number], SettingRecord | null>;
 
@@ -516,7 +590,8 @@ export class ProxyService {
       if (cloudAttempt)
         return { result: cloudAttempt.result, fallbackUsed: false, fallbackReason: "" };
       if (!isCloudQuotaFallbackAllowed(ctx.routeMode, plan.needsCloud)) {
-        // A Cloud-required hybrid request cannot go to self-hosted, so the reserve keys take it.
+        // Explicit hybrid exception: Cloud-required requests cannot run on self-hosted,
+        // so Cloud reserve keys remain eligible even when privacy flags are set.
         const reserveAttempt = this.takeFallbackKeys(plan)
           ? await this.proxyCloud(ctx, plan)
           : null;
@@ -619,8 +694,10 @@ export class ProxyService {
 
   /**
    * Hybrid reserve: the fallback keys answer when Cloud credit ran out on a
-   * request only Cloud can serve, or when self-hosted failed after Cloud credit
-   * ran out. Returns whether they replaced the outcome.
+   * request only Cloud can serve (explicitly exempt from self-hosted escalation
+   * privacy blocking because Cloud is already required), or when self-hosted
+   * failed after Cloud credit ran out and privacy allows escalation. Returns
+   * whether they replaced the outcome.
    */
   private async fallBackToFallbackKeys(
     ctx: ProxyContext,
@@ -629,6 +706,8 @@ export class ProxyService {
   ): Promise<boolean> {
     if (!plan.fallbackApiKeys.length) return false;
     const { result } = outcome;
+    // Explicit policy: Cloud-required hybrid traffic never touches self-hosted and stays
+    // eligible for Cloud reserve keys regardless of privacy flags.
     const cloudOutOfQuota =
       plan.needsCloud.required &&
       result.backend === "cloud" &&
@@ -846,7 +925,7 @@ export class ProxyService {
     bodyBuffer: Buffer,
     targetUrl: string,
     apiKey?: string,
-  ): Promise<ProxyResult> {
+  ): Promise<InternalProxyResult> {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), this.config.requestTimeoutMs);
     const started = Date.now();
@@ -873,11 +952,13 @@ export class ProxyService {
           durationMs: Date.now() - started,
         };
       }
+      const { buffer, truncated } = await readBoundedErrorBody(response.body);
       return {
         kind: "response",
         backend,
         response,
-        body: Buffer.from(await response.arrayBuffer()),
+        body: buffer,
+        bodyTruncated: truncated,
         durationMs: Date.now() - started,
       };
     } catch (error) {
@@ -922,27 +1003,60 @@ export class ProxyService {
       reply.send(result.body);
       return;
     }
-    const headers: Record<string, string> = {};
+    const bodyTruncated = Boolean((result as InternalProxyResult).bodyTruncated);
+    const responseBody = bodyTruncated
+      ? Buffer.from(
+          JSON.stringify({
+            success: false,
+            error: "Upstream error response exceeded 64 KiB and was truncated.",
+            truncated: true,
+          }),
+        )
+      : result.body;
+    const headers: Record<string, string | string[]> = {};
+    let upstreamVary: string | undefined;
+    const connectionHeader = result.response?.headers.get("connection");
+    const extraHopByHop = new Set(
+      (connectionHeader || "")
+        .split(",")
+        .map((t) => t.trim().toLowerCase())
+        .filter(Boolean),
+    );
     result.response?.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
       // fetch has already decoded the body, buffered or streamed, so the upstream
-      // content-encoding would mislabel the bytes sent to the client.
-      if (hopByHopHeaders.has(lower) || lower === "content-encoding") return;
-      headers[key] = value;
+      // content-encoding (and content-length via hopByHopHeaders) would mislabel
+      // or misframe the bytes sent to the client.
+      if (hopByHopHeaders.has(lower) || extraHopByHop.has(lower) || lower === "content-encoding")
+        return;
+      if (bodyTruncated && STALE_BODY_HEADERS.has(lower)) return;
+      if (lower === "vary") {
+        upstreamVary = mergeVaryValues(upstreamVary, value);
+        return;
+      }
+      headers[lower] = value;
     });
-    headers["x-hybrid-firecrawl-backend"] = meta.backendLabel ?? result.backend;
-    // The per-IP limiter's X-RateLimit-* headers are the client's allowance at this gateway:
-    // they replace any the upstream sent, and a hijacked (streamed) reply would drop them.
+    // Preserve all gateway-owned headers (CORS, Helmet, x-request-id, x-ratelimit-*, etc.)
+    // across both streamed (hijacked) and buffered send paths.
+    let gatewayVary: string | string[] | number | undefined;
     for (const [name, value] of Object.entries(reply.getHeaders())) {
-      if (!name.toLowerCase().startsWith("x-ratelimit-") || value === undefined) continue;
-      for (const existing of Object.keys(headers))
-        if (existing.toLowerCase() === name.toLowerCase()) delete headers[existing];
-      headers[name] = String(value);
+      if (value === undefined) continue;
+      const lower = name.toLowerCase();
+      if (lower === "content-length" || lower === "content-encoding") continue;
+      if (lower === "vary") {
+        gatewayVary = value;
+        continue;
+      }
+      headers[lower] = Array.isArray(value) ? value.map(String) : String(value);
     }
+    const mergedVary = mergeVaryValues(upstreamVary, gatewayVary);
+    if (mergedVary) headers.vary = mergedVary;
+    headers["x-hybrid-firecrawl-backend"] = meta.backendLabel ?? result.backend;
     if (meta.cache) headers["x-hybrid-firecrawl-cache"] = meta.cache;
     headers["x-hybrid-firecrawl-fallback"] = String(meta.fallbackUsed);
     if (meta.fallbackReason) headers["x-hybrid-firecrawl-fallback-reason"] = meta.fallbackReason;
-    if (!result.stream && result.body) headers["content-length"] = String(result.body.length);
+    if (bodyTruncated) headers["content-type"] = "application/json; charset=utf-8";
+    if (!result.stream && responseBody) headers["content-length"] = String(responseBody.length);
     const stream = result.stream;
     if (stream) {
       reply.hijack();
@@ -968,7 +1082,7 @@ export class ProxyService {
     reply
       .code(result.response?.status || 502)
       .headers(headers)
-      .send(result.body);
+      .send(responseBody);
   }
 
   private async getCloudKeyEntries(record: SettingRecord | null): Promise<CloudKeyEntry[]> {
