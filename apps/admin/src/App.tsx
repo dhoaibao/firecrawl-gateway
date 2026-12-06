@@ -1,6 +1,7 @@
 import { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
+import { resolveAuthGuard } from "@/lib/auth";
 import { ToastProvider } from "@/contexts/ToastContext";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import Sidebar from "@/components/Sidebar";
@@ -26,9 +27,9 @@ function LoadingScreen() {
 }
 
 function RequireAuth({ children }: { children: React.ReactNode }) {
-  const { admin, loading } = useAuth();
-  if (loading) return <LoadingScreen />;
-  if (!admin) return <Navigate to="/login" replace />;
+  const decision = resolveAuthGuard(useAuth());
+  if (decision === "loading") return <LoadingScreen />;
+  if (decision === "redirect-login") return <Navigate to="/login" replace />;
   return <>{children}</>;
 }
 

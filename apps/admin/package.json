@@ -8,6 +8,7 @@
     "build": "tsc -b && vite build",
     "lint": "eslint .",
     "typecheck": "tsc -b --pretty false",
+    "test": "bun --no-env-file test --tsconfig-override tsconfig.app.json src",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -26,7 +26,7 @@
     "METRICS_TOKEN",
     "RESPONSE_CACHE_MAX_BYTES",
     "REDIS_URL",
-    "REDIS_TEST_URL",
+    "MIGRATION_TEST_DATABASE_URL",
     "NODE_ENV",
     "VITE_API_BASE_URL"
   ],
@@ -47,6 +47,7 @@
     },
     "test": {
       "dependsOn": ["^test"],
+      "env": ["REDIS_TEST_URL"],
       "outputs": []
     }
   }

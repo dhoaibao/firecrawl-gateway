@@ -12,11 +12,16 @@ class ApiErrorClass extends Error {
 
 export { ApiErrorClass as ApiError };
 
-export const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL || "").replace(/\/$/, "");
+export function normalizeApiBaseUrl(rawBaseUrl?: string): string {
+  return (rawBaseUrl || "").trim().replace(/\/+$/, "");
+}
 
-export function apiUrl(url: string): string {
+export const API_BASE_URL = normalizeApiBaseUrl(import.meta.env?.VITE_API_BASE_URL);
+
+export function apiUrl(url: string, baseUrl: string = API_BASE_URL): string {
   if (/^https?:\/\//i.test(url)) return url;
-  return `${API_BASE_URL}${url.startsWith("/") ? url : `/${url}`}`;
+  const normalizedBase = normalizeApiBaseUrl(baseUrl);
+  return `${normalizedBase}${url.startsWith("/") ? url : `/${url}`}`;
 }
 
 async function parseError(response: Response): Promise<string> {

@@ -516,8 +516,10 @@ describe("TRUST_PROXY IP/CIDR attribution through real Fastify", () => {
 
     const ipv6Keys = await runWithTrustProxy("::/0", [
       { remoteAddress: "2001:db8::99", forwardedFor: "2001:db8::12" },
+      { remoteAddress: "::ffff:198.51.100.1", forwardedFor: "192.0.2.10" },
+      { remoteAddress: "198.51.100.1", forwardedFor: "192.0.2.13" },
     ]);
-    expect(ipv6Keys).toEqual(["2001:db8::12"]);
+    expect(ipv6Keys).toEqual(["2001:db8::12", "192.0.2.10", "192.0.2.13"]);
   });
 
   it.each(["fe80::1%eth0", "fe80::1%en0.1"])(

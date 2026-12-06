@@ -10,6 +10,7 @@
     "lint": "eslint src",
     "typecheck": "prisma generate && tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
+    "test:migration": "node scripts/migration-smoke.mjs",
     "prisma": "prisma"
   },
   "dependencies": {

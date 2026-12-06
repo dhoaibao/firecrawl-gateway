@@ -1,9 +1,7 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
-import { apiUrl } from "@/lib/api";
+import { fetchCurrentAdmin, loginAdmin, logoutAdmin, type AdminIdentity } from "@/lib/auth";
 
-export interface AdminIdentity {
-  email: string;
-}
+export type { AdminIdentity };
 
 interface AuthContextType {
   admin: AdminIdentity | null;
@@ -20,15 +18,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const fetchAdmin = useCallback(async () => {
     try {
-      const res = await fetch(apiUrl("/admin/api/auth/me"), { credentials: "include" });
-      if (res.ok) {
-        const json = await res.json();
-        setAdmin(json.data);
-      } else {
-        setAdmin(null);
-      }
-    } catch {
-      setAdmin(null);
+      setAdmin(await fetchCurrentAdmin());
     } finally {
       setLoading(false);
     }
@@ -39,27 +29,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [fetchAdmin]);
 
   const login = useCallback(async (email: string, password: string) => {
-    const res = await fetch(apiUrl("/admin/api/auth/login"), {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      credentials: "include",
-      body: JSON.stringify({ email, password }),
-    });
-
-    if (!res.ok) {
-      const json = await res.json().catch(() => ({ error: "Login failed" }));
-      throw new Error(json.error || "Login failed");
-    }
-
-    const json = await res.json();
-    setAdmin(json.data);
+    setAdmin(await loginAdmin(email, password));
   }, []);
 
   const logout = useCallback(async () => {
-    await fetch(apiUrl("/admin/api/auth/logout"), {
-      method: "POST",
-      credentials: "include",
-    });
+    await logoutAdmin();
     setAdmin(null);
   }, []);
 
