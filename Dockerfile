@@ -11,7 +11,7 @@ RUN apt-get update \
 WORKDIR /app
 
 FROM base AS build
-RUN npm install -g bun@1.3.14
+RUN npm install -g bun@1.5.0
 COPY package.json bun.lock ./
 COPY apps/api/package.json apps/api/
 COPY apps/admin/package.json apps/admin/

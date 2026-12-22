@@ -2,7 +2,7 @@
 
 ## Requirements
 
-- Bun 1.3+
+- Bun 1.5+
 - Node.js 22.x
 - Docker with Compose, to run the self-hosted Firecrawl from `deploy/firecrawl` (see [`SELF_HOST.md`](SELF_HOST.md)); optional if you only use Firecrawl Cloud
 - A PostgreSQL database for local development (the Docker deployment in `deploy/gateway` runs its own)

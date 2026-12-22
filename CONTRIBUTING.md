@@ -18,7 +18,7 @@ Thanks for helping improve Firecrawl Gateway. The repository contains two indepe
 
 ## Local development
 
-Requirements are Bun 1.3+ and Node.js 22+.
+Requirements are Bun 1.5+ and Node.js 22+.
 
 ```bash
 bun install

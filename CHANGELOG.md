@@ -25,6 +25,7 @@ All notable repository changes are documented here. This file follows the struct
 - Private-target detection (which keeps a request off Firecrawl Cloud) now also treats single-label hosts such as `http://grafana/`, `100.64.0.0/10` and `::` as private.
 - The session cookie's default `Secure` flag reads `NODE_ENV` through the validated configuration instead of directly from the process environment.
 - Toolchain: TypeScript `~6.0.2`, ESLint `^10.3.0` and `@types/node` `^22` are aligned across `apps/api` and `apps/admin`; the unused `bcrypt` dependency is removed; the `web` image moves to `nginx/nginx-unprivileged:1.30-alpine`; and the GitHub Actions workflows use `actions/checkout@v7`, `docker/setup-buildx-action@v4`, `docker/login-action@v4`, `docker/metadata-action@v6` and `docker/build-push-action@v7`. None of the workflow or image changes has run in CI yet.
+- Bun is pinned to `1.5.0` (from `1.3.14`) in `package.json`, the `Dockerfile` and CI, and the documented minimum is Bun 1.5+. `bun.lock` is unchanged. This has not run in CI yet.
 - `schema.prisma` now matches the applied migrations (`timestamptz` columns and the `idx_*` index names); no migration or database change is involved.
 - Documentation states that the deploy workflow applies pending Prisma migrations on every deploy of `main`, and corrects the CI, release, quick-start and design-source descriptions to match the repository.
 
