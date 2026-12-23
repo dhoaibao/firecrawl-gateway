@@ -28,7 +28,8 @@ The first deploy that ran `deploy.sh` (`87535dd`, 2026-12-23) rolled the gateway
 
 ## Upgrade the self-hosted Firecrawl stack
 
-- [ ] Verify the reported advisory CVE-2026-116066 (Playwright DNS rebinding; upstream is said to require v2.11.586 or later), then update `FIRECRAWL_VERSION` and the Playwright service image. The repository pins 2.11.489.
+- [ ] After the deploy that pins `playwright-service`, check on the server that it runs `sha-2728749372ee` (`docker compose ps` in `$DEPLOY_PATH/firecrawl`). A `PLAYWRIGHT_SERVICE_VERSION` in the `FIRECRAWL_ENV_FILE` secret overrides the pin.
+- [ ] Before raising `FIRECRAWL_VERSION` from 2.11.489, check whether clients still use `/v1`: 2.11.987 serves only `/v2`, without `/v2/extract`. The readiness check in `SELF_HOST.md` and the Compose header also moves from `/v0/health/readiness` to `/health/readiness`.
 
 ## Move to the next Bun 1.5.x release
 

@@ -37,6 +37,7 @@ All notable repository changes are documented here. This file follows the struct
 
 ### Fixed
 
+- The self-hosted Firecrawl stack pins `playwright-service` to `sha-2728749372ee` instead of `latest`. Builds from before 2026-10-21 have CVE-2026-116066 (a scraped page can reach private addresses through DNS rebinding), and a deploy never refreshed `latest`. If your `.env` or `FIRECRAWL_ENV_FILE` secret sets `PLAYWRIGHT_SERVICE_VERSION`, change it there too.
 - A failed upstream call no longer returns the runtime's own error text, which could carry the upstream URL: the `502` body and `x-hybrid-firecrawl-fallback-reason` say `Gateway upstream timeout` or `Gateway upstream request failed`. The audit log adds a short code such as `ECONNREFUSED` or `TIMEOUT`.
 - When the upstream disconnected or stalled after its response had started, the client connection stayed open and the upstream URL could be logged. The gateway now closes the connection without ending the response and logs one warning with the backend and short code.
 - On Bun, a `gzip`, `deflate`, `br` or `zstd` upstream body that was cut short reached the client as a complete `200` and could be cached. The gateway now decompresses upstream bodies itself there, so such a response is a broken one: the connection is closed, and a truncated error response becomes a `502` without trying another Cloud key. Extra bytes after a `gzip` body are now an error too.

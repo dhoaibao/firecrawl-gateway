@@ -54,7 +54,9 @@ x-common-env: &common-env
 
 services:
   playwright-service:
-    image: ghcr.io/firecrawl/playwright-service:${PLAYWRIGHT_SERVICE_VERSION:-latest}
+    # Published without version tags, only sha-<commit>. Not older than sha-5e74ff37b41a, which
+    # fixes CVE-2026-116066 (a scraped page could reach private addresses).
+    image: ghcr.io/firecrawl/playwright-service:${PLAYWRIGHT_SERVICE_VERSION:-sha-2728749372ee}
     restart: unless-stopped
     environment:
       PORT: "3000"
