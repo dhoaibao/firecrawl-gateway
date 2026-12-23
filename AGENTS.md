@@ -23,7 +23,7 @@ This Bun-workspace Turborepo ships an independently deployable NestJS/Fastify ga
 - The `.husky/pre-commit` hook runs `lint-staged` (Prettier on all supported files, ESLint on staged API/admin sources).
 - Keep configuration examples in `.env.example`; runtime configuration is validated by `apps/api/src/common/config.ts`.
 - After changing Prisma schema, generate the client with `bun run db:generate`. Apply migrations manually with `bun run db:migrate` only as an approved operational cutover. The API does not migrate at startup, but `.github/workflows/docker-publish.yml` runs `prisma migrate deploy` on every deploy of `main`, so merging a migration is itself the cutover (gated by the `production` environment).
-- API behavior and setup guidance belongs in `README.md`, `QUICKSTART.md`, `SELF_HOST.md`, and `apps/api/README.md`; dashboard UI guidance belongs in `docs/DESIGN.md`.
+- API behavior and setup guidance belongs in `README.md`, `QUICKSTART.md`, `SELF_HOST.md`, and `apps/api/README.md`; dashboard UI guidance belongs in `docs/DESIGN.md`. Known follow-up work is listed in `docs/BACKLOG.md`; update it when you finish or defer an item.
 
 ### Project-specific boundaries
 
