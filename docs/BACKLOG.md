@@ -4,9 +4,8 @@ Follow-up work that is known but not started. Remove an item when it is done, an
 
 ## After the first production deploy on Bun
 
-Commit `c84dbf7` moves the production API from Node.js 22 to Bun 1.5.0. Local checks covered a mock Firecrawl Cloud and 12 minutes of load, so check these on the real deployment:
+Commit `c84dbf7` moves the production API from Node.js 22 to Bun 1.5.0. Local checks covered a mock Firecrawl Cloud and 12 minutes of load, so check this on the real deployment:
 
-- [ ] Send one real scrape through Firecrawl Cloud, wait 2 to 4 minutes, then send another. The second one tests reuse of an idle connection, which Bun does not retry for a `POST` if the server has just closed it.
 - [ ] Watch gateway memory and `502` responses for the first days. Locally, memory settled near 210 MB at 200 requests per second; a leak slower than 12 minutes can show would not have been seen.
 
 To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
@@ -21,10 +20,11 @@ To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
 - [ ] Before real traffic, set `HEALTH_RESTART_AFTER_FAILURES` and a public probe page you control.
 - [ ] After switching, stop `deploy/firecrawl` and remove the `FIRECRAWL_ENV_FILE` secret, then decide whether to delete that stack.
 
-## After the first rolling production deploys
+## After the first rolling production deploy
 
-- [ ] Watch the first two deploys that run `deploy.sh`. The job log says `deploy: rolling the gateway` or `deploy: stopping first:` with the reason. Production has run a `web` image that can switch gateways since `49b51e7`, so expect a roll unless a migration is pending. A deploy that follows a rollback to an older image stops first.
-- [ ] Then add the downtime and migration notes from [`SELF_HOST.md`](../SELF_HOST.md) to the GHCR deployment guide in Notion.
+The first deploy that ran `deploy.sh` (`87535dd`, 2026-12-23) rolled the gateway.
+
+- [ ] Watch the next one too. The job log says `deploy: rolling the gateway` or `deploy: stopping first:` with the reason; expect a roll unless a migration is pending. A deploy that follows a rollback to an image from before `49b51e7` stops first.
 
 ## Upgrade the self-hosted Firecrawl stack
 
