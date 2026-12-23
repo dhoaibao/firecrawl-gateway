@@ -8,7 +8,7 @@
     "dev": "bun run build && bun scripts/dev.mjs",
     "start": "bun dist/main.js",
     "lint": "eslint src",
-    "typecheck": "prisma generate && tsc --noEmit -p tsconfig.json",
+    "typecheck": "prisma generate && bun check",
     "test": "vitest run",
     "test:migration": "bun scripts/migration-smoke.mjs",
     "prisma": "prisma"

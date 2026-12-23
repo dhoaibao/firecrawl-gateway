@@ -19,3 +19,4 @@ Bun 1.5.0 was four days old when it was adopted.
 - [ ] Check whether `fetch` then reports a compressed body that was cut short. If it does, remove `apps/api/src/proxy/upstream-body.ts`.
 - [ ] Check whether [oven-sh/bun#42200](https://github.com/oven-sh/bun/issues/42200) is fixed. It makes each metrics scrape walk the whole heap (13 to 14 ms locally, against 3 to 4 ms on Node.js).
 - [ ] Check whether [oven-sh/bun#21614](https://github.com/oven-sh/bun/issues/21614) is fixed, then drop the zod workaround in `apps/api/vitest.config.mjs`.
+- [ ] Then switch lint from ESLint to `bun lint`. Set the rules in the root `bunfig.toml` with `maxWarnings = 0`: on 1.5.0 the defaults dropped rules in use and reported most as warnings.
