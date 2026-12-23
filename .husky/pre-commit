@@ -1,3 +1,5 @@
 #!/usr/bin/env sh
 
-exec bunx --bun --no-install lint-staged --concurrent false
+set -e
+bun fmt --no-script --staged
+bun lint --no-script --staged

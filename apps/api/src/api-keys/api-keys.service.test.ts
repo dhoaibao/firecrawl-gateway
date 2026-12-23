@@ -328,7 +328,6 @@ describe("ApiKeysService", () => {
 
   it("deduplicates validation and rejects a cached key immediately after revocation", async () => {
     const key = "fc_global-cached";
-    let service!: ApiKeysService;
     const prisma = {
       apiKey: {
         findFirst: vi.fn().mockResolvedValue(row({ keyHash: "unused" })),
@@ -340,7 +339,7 @@ describe("ApiKeysService", () => {
     prisma.apiKey.findFirst.mockResolvedValue(
       row({ keyHash: new ApiKeysService({} as never, {} as never).hashApiKey(key) }),
     );
-    service = new ApiKeysService(
+    const service = new ApiKeysService(
       prisma as never,
       { firecrawlKeysEncryptionKey: encryptionKey } as never,
     );

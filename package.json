@@ -8,7 +8,7 @@
   "scripts": {
     "build": "turbo run build",
     "dev": "bun --env-file=\"$(pwd)/.env\" node_modules/.bin/turbo run dev",
-    "lint": "turbo run lint",
+    "lint": "bun lint",
     "test": "turbo run test",
     "typecheck": "turbo run typecheck",
     "format": "bun fmt",
@@ -17,14 +17,8 @@
     "db:generate": "bun --env-file=\"$(pwd)/.env\" --cwd apps/api prisma generate",
     "db:migrate": "bun --env-file=\"$(pwd)/.env\" --cwd apps/api prisma migrate deploy"
   },
-  "lint-staged": {
-    "**/*.{cjs,css,html,js,jsx,json,jsonc,md,mdx,mjs,ts,tsx,yaml,yml}": "bun fmt",
-    "apps/api/**/*.{cjs,js,mjs,ts}": "./apps/api/node_modules/.bin/eslint --config apps/api/eslint.config.mjs --no-warn-ignored",
-    "apps/admin/**/*.{cjs,js,jsx,mjs,ts,tsx}": "./apps/admin/node_modules/.bin/eslint --config apps/admin/eslint.config.js --no-warn-ignored"
-  },
   "devDependencies": {
     "husky": "^9.1.7",
-    "lint-staged": "^16.4.0",
     "turbo": "^2.11.14"
   }
 }

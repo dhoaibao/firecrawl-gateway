@@ -7,7 +7,6 @@
     "build": "prisma generate && tsc -p tsconfig.build.json",
     "dev": "bun run build && bun scripts/dev.mjs",
     "start": "bun dist/main.js",
-    "lint": "eslint src",
     "typecheck": "prisma generate && bun check",
     "test": "vitest run",
     "test:migration": "bun scripts/migration-smoke.mjs",
@@ -31,9 +30,6 @@
   },
   "devDependencies": {
     "@types/node": "^22.20.7",
-    "@typescript-eslint/eslint-plugin": "^8.74.0",
-    "@typescript-eslint/parser": "^8.74.0",
-    "eslint": "^10.16.0",
     "prisma": "^6.19.0",
     "typescript": "~6.0.2",
     "vitest": "^4.1.12"

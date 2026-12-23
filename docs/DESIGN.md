@@ -257,7 +257,7 @@ Before considering Admin UI work complete:
 - [ ] Async actions show toast feedback via `useToast()`.
 - [ ] Focus states and keyboard navigation work; dialogs trap focus and close on `Escape`.
 - [ ] Mobile layout does not break: tables scroll horizontally, sidebar collapses, content clears top bar.
-- [ ] `bun run lint` and `bun run build` pass in `apps/admin/`.
+- [ ] `bun run lint` passes at the repository root and `bun run build` passes in `apps/admin/`.
 - [ ] No new arbitrary HSL values duplicated in components; values come from `@theme` tokens.
 - [ ] New dependencies are approved before being added.
 

@@ -194,6 +194,8 @@ async function main() {
       if (primaryError) {
         console.error(`Cleanup failed after test error: ${cleanupErrors.join("; ")}`);
       } else {
+        // Only reached when the try block succeeded, so no earlier error is replaced.
+        // eslint-disable-next-line no-unsafe-finally
         throw new Error(`Fixture cleanup failed: ${cleanupErrors.join("; ")}`);
       }
     }
