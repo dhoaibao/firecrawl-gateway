@@ -38,10 +38,11 @@ bun run typecheck
 bun run lint
 bun run format:check
 bun run test
+bun run --cwd apps/api test:bun
 bun run build
 ```
 
-Run them locally before opening a pull request. For admin-only changes, also run the checks from `apps/admin` as appropriate. Record the exact commands and outcomes in the pull request. CI does not run database or deployment jobs.
+Production runs the API on Bun, so `test:bun` repeats the API suite there; `test` runs it on Node.js. Run them locally before opening a pull request. For admin-only changes, also run the checks from `apps/admin` as appropriate. Record the exact commands and outcomes in the pull request. CI does not run database or deployment jobs.
 
 ## Pull requests and review
 

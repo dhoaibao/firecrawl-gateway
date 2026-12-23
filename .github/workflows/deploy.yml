@@ -37,8 +37,8 @@ jobs:
         with:
           bun-version: "1.5.0"
 
-      # Bun runs the scripts, but Vitest and the Docker images use Node, pinned to the
-      # version production runs (engines "22.x").
+      # Bun runs the scripts and the production API, but the image build and the default
+      # Vitest run still use Node (engines "22.x").
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
@@ -58,6 +58,10 @@ jobs:
 
       - name: Test
         run: bun run test
+
+      # Production runs the API on Bun, so the API suite must pass there too.
+      - name: Test the API on Bun
+        run: bun run --cwd apps/api test:bun
 
       - name: Migration smoke test
         env:

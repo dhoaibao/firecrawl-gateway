@@ -10,7 +10,7 @@ This Bun-workspace Turborepo ships an independently deployable NestJS/Fastify ga
 
 ### Architecture and change map
 
-- `apps/api/src/main.ts` and `apps/api/src/app.module.ts` bootstrap the long-running Node API. Gateway route handling and fallback policy belong in `apps/api/src/proxy/` and `apps/api/src/proxy/policy.ts`.
+- `apps/api/src/main.ts` and `apps/api/src/app.module.ts` bootstrap the long-running API, which production runs on Bun; development and the default test run use Node 22, so keep the code working on both. Gateway route handling and fallback policy belong in `apps/api/src/proxy/` and `apps/api/src/proxy/policy.ts`.
 - API administration is split across `apps/api/src/auth/`, `api-keys/`, `settings/`, `audit/`, `credits/`, and `cron/`; shared runtime configuration is in `apps/api/src/common/config.ts`.
 - Estimated-credit routing lives in `apps/api/src/credits/`; the optional `REDIS_URL` ledger store shares reservations across instances, otherwise key rotation is per-instance.
 - PostgreSQL schema and migration history are canonical in `apps/api/prisma/schema.prisma` and `apps/api/prisma/migrations/`. Prisma manages global API keys, settings, audit logs, and rate-limit records.

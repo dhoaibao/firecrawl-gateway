@@ -59,6 +59,8 @@ services:
       - default
       - proxy
       - firecrawl
+    # `node` exists in the current Bun image (as a link to bun) and in the Node images up to
+    # sha-d75ee2c, so rolling back to one of those works. Do not change it to `bun`.
     healthcheck:
       test:
         - CMD

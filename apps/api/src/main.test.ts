@@ -530,8 +530,10 @@ describe("TRUST_PROXY IP/CIDR attribution through real Fastify", () => {
   );
 
   it("matches SocketAddress-formatted dotted and hex IPv6 peers and forwarded chains while preserving genuine IPv4-mapped trust", async () => {
-    const socketPeer = new SocketAddress({ address: "::c000:201", family: "ipv6" }).address;
-    expect(socketPeer).toBe("::192.0.2.1");
+    const socketPeer = "::192.0.2.1";
+    // Node reports this peer in dotted form; Bun keeps the hex form, which is covered below.
+    if (!process.versions.bun)
+      expect(new SocketAddress({ address: "::c000:201", family: "ipv6" }).address).toBe(socketPeer);
 
     const requests = [
       { remoteAddress: socketPeer, forwardedFor: "2001:db8::50" },

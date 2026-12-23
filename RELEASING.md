@@ -4,7 +4,7 @@ This document is a lightweight checklist for an authorized maintainer preparing 
 
 ## Release boundary
 
-- The repository contains two independently deployable apps: `apps/api` (Node server) and `apps/admin` (static SPA).
+- The repository contains two independently deployable apps: `apps/api` (server that production runs on Bun) and `apps/admin` (static SPA).
 - `deploy.yml` runs CI (typecheck, lint, format check, test, build) for pull requests. `docker-publish.yml` runs the same checks on pushes to `main` and, only if they pass, builds and publishes the images to GHCR and deploys them over SSH, running `prisma migrate deploy` on each deploy. A manual rollback re-run with an earlier tag skips the checks. Neither publishes GitHub releases.
 - Firecrawl Cloud is an external service. A repository release does not create or upgrade it. The deploy workflow recreates the self-hosted Firecrawl stack from `deploy/firecrawl` only when its compose file or the `FIRECRAWL_ENV_FILE` secret changed (see [`SELF_HOST.md`](SELF_HOST.md)). The gateway's PostgreSQL runs in the `deploy/gateway` stack; a deploy keeps its `postgres_data` volume and does not change its major version.
 
@@ -18,6 +18,7 @@ This document is a lightweight checklist for an authorized maintainer preparing 
   bun run build
   bun run lint
   bun run test
+  bun run --cwd apps/api test:bun
   bun run format:check
   git diff --check
   ```
