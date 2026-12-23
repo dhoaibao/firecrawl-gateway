@@ -15,8 +15,9 @@ To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
 
 `deploy/firecrawl-local/` and the gateway token exist; **Firecrawl Local** in [`SELF_HOST.md`](../SELF_HOST.md) has the runbook.
 
-- [ ] Compare output and memory with the current stack, and run at least 60 minutes of steady load.
-- [ ] Before real traffic, set `HEALTH_RESTART_AFTER_FAILURES` and a probe page you control.
+- [ ] Run at least 60 minutes of steady load, and compare output on your own URLs (only Firecrawl's pages were compared).
+- [ ] Choose `FIRECRAWL_LOCAL_BROWSER`: `auto` is faster but misses content that JavaScript adds.
+- [ ] Before real traffic, set `HEALTH_RESTART_AFTER_FAILURES` and a public probe page you control.
 - [ ] After switching, stop `deploy/firecrawl` and remove the `FIRECRAWL_ENV_FILE` secret, then decide whether to delete that stack.
 
 ## Upgrade the self-hosted Firecrawl stack

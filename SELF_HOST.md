@@ -59,9 +59,10 @@ curl -X POST http://127.0.0.1:3012/v2/scrape -H "Authorization: Bearer $TOKEN" \
 - When Chrome fails on a page that did not force rendering, the response can be `success: true` with little or no markdown and a `data.warning`. The gateway does not fall back on that. When rendering was forced (`waitFor`), Local answers 502, and repeated 502s open the gateway's circuit breaker.
 - Private addresses: in a test here, Local refused a private target URL and a redirect to one, and a rendered page could not reach one through images, frames, `fetch`, or JavaScript navigation. DNS rebinding and WebSockets were not tested.
 - Upstream reports that are still to be ruled out here: the server stops answering under steady load ([#6250](https://github.com/firecrawl/firecrawl/issues/6250)), and rendering fails after the Chrome connection drops ([#6389](https://github.com/firecrawl/firecrawl/issues/6389)).
+- With the default `FIRECRAWL_LOCAL_BROWSER=auto`, a page whose HTML already holds enough text is not rendered, so content that JavaScript adds is missed. Send `waitFor` for such a page, or set `always` to render every page.
 - Memory on a test host: about 10 MiB idle before Chrome starts, about 210 MiB after use, and 311 MiB at peak for 60 small JavaScript pages, six at a time. Real pages need more. The 1536 MB limit is a starting point.
 
-**Health check and restart.** Every 30 seconds the container checks `/health`, and every `HEALTH_PROBE_INTERVAL_SECONDS` (300) it renders `HEALTH_PROBE_URL` and requires markdown without a warning; a failed render is retried on the next run. The default probe page is a third-party scraping sandbox, so set one you control. If the probe page itself cannot be reached, the render is skipped and nothing is counted. By default an unhealthy container is only reported (`docker compose ps`). Set `HEALTH_RESTART_AFTER_FAILURES=3`, for example, before it serves real traffic: after that many failures in a row the container stops and Compose starts it again, which drops crawl and batch jobs still in memory. The reason is logged as `healthcheck: ...; restarting`.
+**Health check and restart.** Every 30 seconds the container checks `/health`, and every `HEALTH_PROBE_INTERVAL_SECONDS` (300) it renders `HEALTH_PROBE_URL` and requires markdown without a warning; a failed render is retried on the next run. The default probe page is a third-party scraping sandbox, so set a public one you control: Local refuses a private address, which the check would count as a failure. If the probe page itself cannot be reached, the render is skipped and nothing is counted. By default an unhealthy container is only reported (`docker compose ps`). Set `HEALTH_RESTART_AFTER_FAILURES=3`, for example, before it serves real traffic: after that many failures in a row the container stops and Compose starts it again, which drops crawl and batch jobs still in memory. The reason is logged as `healthcheck: ...; restarting`.
 
 **Compare before switching.** Both stacks can run side by side (ports 3002 and 3012), but memory is then the sum of the two: on a 4 GB host the old stack alone is tight, so compare on a larger machine or watch for OOM kills. Send the same real URLs to both and compare success, status, markdown length, link count, and latency, and memory with `docker stats`. Then hold at least 60 minutes of steady load at your real concurrency and count hangs, empty successes, and restarts (`docker inspect -f '{{.RestartCount}}'`). Accept Local only if it has no hangs, empty successes, or OOM kills, no important page is worse, and it uses clearly less memory.
 
@@ -81,7 +82,18 @@ Run `docker compose up -d --wait gateway` in the gateway folder; the gateway res
 - Roll these values back before deploying a gateway image older than the token support, or Local refuses every request.
 - The memory saving starts once the old stack is stopped. While the `FIRECRAWL_ENV_FILE` secret is set, every deploy starts `deploy/firecrawl` again.
 
-Not tested: a side-by-side comparison, the long stability test, a switch on a server, and `FIRECRAWL_LOCAL_BROWSER=always`.
+**Comparison on 20 pages of `firecrawl.dev` and `docs.firecrawl.dev`** (one workstation, one run each, `markdown`, `html`, `rawHtml`, `links`):
+
+|                                            | Old stack | Local, `auto` | Local, `always` |
+| ------------------------------------------ | --------- | ------------- | --------------- |
+| Pages scraped, one at a time / six at once | 13 / 10   | 20 / 20       | 20 / 20         |
+| Median time per page, one at a time        | 3.3 s     | 0.6 s         | 5.2 s           |
+| Memory, idle                               | 2.3 GiB   | 0.2 GiB       | 0.2 GiB         |
+| Memory, peak                               | 2.6 GiB   | 0.5 GiB       | 0.8 GiB         |
+
+The old stack's failures were all `www.firecrawl.dev` pages, where its requests got Vercel's bot check (403). Other sites may behave differently. `always` returned more than 10% extra text on 6 of the 20 pages.
+
+Not tested: your own URLs, the long stability test, and a switch on a server.
 
 ## Deploy with GitHub Container Registry (GHCR)
 
