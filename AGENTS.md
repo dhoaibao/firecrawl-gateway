@@ -34,7 +34,7 @@ This Bun-workspace Turborepo ships an independently deployable NestJS/Fastify ga
 
 ## Verification
 
-Run applicable root checks (automated tests exist only in `apps/api`; `apps/admin` has no `test` script, so UI changes rely on typecheck, build, and lint):
+Run applicable root checks (`apps/api` and `apps/admin` both have a `test` script, and the root `bun run test` runs both):
 
 ```bash
 bun run typecheck
