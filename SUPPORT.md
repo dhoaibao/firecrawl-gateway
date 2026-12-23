@@ -4,7 +4,7 @@ This repository provides a public, non-sensitive path for questions about the ga
 
 ## Before opening a request
 
-Check the [README](README.md), [Quick Start](QUICKSTART.md), [Self-Hosting Guide](SELF_HOST.md), and [`apps/api/README.md`](apps/api/README.md) first. Include the relevant Bun, Node.js, deployment, and browser versions when they matter.
+Check the [README](README.md), [Quick Start](QUICKSTART.md), [Self-Hosting Guide](SELF_HOST.md), and [`apps/api/README.md`](apps/api/README.md) first. Include the relevant Bun, deployment, and browser versions when they matter.
 
 ## Non-sensitive questions and issues
 

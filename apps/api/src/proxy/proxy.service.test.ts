@@ -111,9 +111,6 @@ function makeService(
   );
 }
 
-/** What `fetch` hands the gateway for a gzip body: compressed on Bun, already decoded on Node. */
-const gzipAsReceived = (body: string) => (process.versions.bun ? gzipSync(body) : body);
-
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -637,7 +634,7 @@ describe("ProxyService", () => {
       [404, "buffered"],
     ] as const) {
       const fetchMock = vi.fn().mockResolvedValue(
-        new Response(gzipAsReceived('{"success":true}'), {
+        new Response(gzipSync('{"success":true}'), {
           status,
           headers: {
             "content-type": "application/json",
@@ -1357,19 +1354,11 @@ describe("ProxyService routing outcomes", () => {
         code,
         path: UPSTREAM_URL,
       });
-    // Node's `fetch` puts the system code on the cause.
-    const nodeError = () =>
-      new TypeError("fetch failed", {
-        cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:3002"), {
-          code: "ECONNREFUSED",
-        }),
-      });
     const sentBody = (reply: ReturnType<typeof makeReply>) =>
       JSON.parse(String(reply.send.mock.calls[0][0])) as unknown;
 
     it.each([
-      ["a Bun connection failure", () => bunError(), FAILED, "ECONNREFUSED"],
-      ["a Node connection failure", () => nodeError(), FAILED, "ECONNREFUSED"],
+      ["a connection failure", () => bunError(), FAILED, "ECONNREFUSED"],
       [
         "a timeout",
         () => new DOMException("The operation was aborted.", "AbortError"),

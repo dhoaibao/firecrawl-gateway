@@ -90,17 +90,10 @@ const STALE_BODY_HEADERS = new Set([
 
 type InternalProxyResult = ProxyResult & { bodyTruncated?: boolean };
 
-/** Bun puts the system code on the error, Node on its cause. */
 function upstreamErrorCode(error: unknown): string {
-  const { name, code, cause } = error as {
-    name?: unknown;
-    code?: unknown;
-    cause?: { code?: unknown };
-  };
+  const { name, code } = error as { name?: unknown; code?: unknown };
   if (name === "AbortError") return "TIMEOUT";
-  const found = [code, cause?.code, name].find(
-    (value) => typeof value === "string" && ERROR_CODE.test(value),
-  );
+  const found = [code, name].find((value) => typeof value === "string" && ERROR_CODE.test(value));
   return (found as string | undefined) ?? "UNKNOWN";
 }
 

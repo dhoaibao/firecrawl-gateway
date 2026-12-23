@@ -18,7 +18,6 @@ This document is a lightweight checklist for an authorized maintainer preparing 
   bun run build
   bun run lint
   bun run test
-  bun run --cwd apps/api test:bun
   bun run format:check
   git diff --check
   ```

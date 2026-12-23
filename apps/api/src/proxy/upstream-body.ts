@@ -1,7 +1,7 @@
 /**
- * Bun 1.5.0's `fetch` ends a compressed body that was cut short as if it were complete. On Bun the
+ * Bun 1.5.0's `fetch` ends a compressed body that was cut short as if it were complete. The
  * gateway therefore asks for the bytes as sent and decompresses them with `node:zlib`, which fails
- * instead. Node's `fetch` keeps decompressing by itself.
+ * instead.
  */
 import { PassThrough, Readable, pipeline, type Transform } from "node:stream";
 import zlib from "node:zlib";
@@ -63,10 +63,6 @@ export async function fetchUpstream(
   url: string,
   init: RequestInit & { headers: Record<string, string> },
 ): Promise<{ response: Response; body: ReadableStream<Uint8Array> | null }> {
-  if (!process.versions.bun) {
-    const response = await fetch(url, init);
-    return { response, body: response.body };
-  }
   // `decompress: false` also drops the `accept-encoding` that `fetch` would otherwise send.
   const headers = { "accept-encoding": "gzip, deflate, br, zstd", ...init.headers };
   const response = await fetch(url, { ...init, headers, decompress: false } as RequestInit);

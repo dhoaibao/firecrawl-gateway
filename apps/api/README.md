@@ -1,6 +1,6 @@
 # API
 
-NestJS application running on Fastify. The production image runs it on Bun; `start` and `dev` use Node.js. The app exposes the existing gateway routes without the former runtime:
+NestJS application running on Fastify. It runs on Bun: in the production image, with `start` and `dev`, and in the tests. The app exposes the existing gateway routes without the former runtime:
 
 - `GET /health` and `GET /ready`
 - `/v1/*` and `/v2/*` proxy routes

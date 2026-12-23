@@ -8,7 +8,7 @@ All notable repository changes are documented here. This file follows the struct
 
 - Contributor, security, conduct, support, issue-reporting, and pull-request guidance.
 - A release checklist covering versioning, tags, GitHub releases, deployment verification, and migration boundaries.
-- Pull-request CI now pins Node.js 22 and validates `deploy/gateway` and `deploy/firecrawl` with `docker compose config`.
+- Pull-request CI validates `deploy/gateway` and `deploy/firecrawl` with `docker compose config`.
 - Tests for the per-IP limiter through the real application, the proxy path guard, the admin input guards, the authentication guard, and the cron and health controllers.
 
 ### Changed
@@ -16,7 +16,7 @@ All notable repository changes are documented here. This file follows the struct
 - The gateway's PostgreSQL now runs as the `postgres` service of `deploy/gateway/docker-compose.yml` (data in the `postgres_data` volume, not published on the host) instead of an external database. The compose file builds `DATABASE_URL` from `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`; the deploy verification step also requires `postgres` to be running. Existing deployments must set `POSTGRES_PASSWORD` in the server `.env` and restore their data into the new container before deploying.
 - The GHCR deployment workflow also deploys the `deploy/firecrawl` stack when the optional `FIRECRAWL_ENV_FILE` secret is set.
 - Added a GHCR deployment flow: a root `Dockerfile` (`api` and `web` targets), `deploy/gateway/` (compose file, nginx config, `.env.example`), and `.github/workflows/docker-publish.yml` that builds, pushes to GHCR, and deploys over SSH with `prisma migrate deploy` on each deploy and a `maintenance` service replacing the external cron.
-- Removed all Vercel deployment support: both `vercel.json` files, the `api/index.js` serverless entry, the default `handler` export from `apps/api/src/main.ts` (the API now listens only when run directly), and Vercel documentation. The API runs as a Node server, the admin builds to a static SPA, and the daily `GET /api/cron/maintenance` call is no longer made by the platform (see the GHCR deployment entry above).
+- Removed all Vercel deployment support: both `vercel.json` files, the `api/index.js` serverless entry, the default `handler` export from `apps/api/src/main.ts` (the API now listens only when run directly), and Vercel documentation. The API runs as a long-running server, the admin builds to a static SPA, and the daily `GET /api/cron/maintenance` call is no longer made by the platform (see the GHCR deployment entry above).
 - The self-hosted Firecrawl backend is the repository's own `deploy/firecrawl` Docker Compose stack, called directly at `FIRECRAWL_SELF_HOSTED_URL` (default `http://127.0.0.1:3002`) instead of an admin-configured external URL. The `self_hosted_firecrawl_url` setting is removed from the admin UI and settings API.
 - Refreshed the canonical agent guidance and Claude redirect.
 - Replaced the retired deployment workflow with CI (typecheck, lint, format check, test, build) for pull requests and pushes to `main`.
@@ -26,7 +26,7 @@ All notable repository changes are documented here. This file follows the struct
 - The session cookie's default `Secure` flag reads `NODE_ENV` through the validated configuration instead of directly from the process environment.
 - Toolchain: TypeScript `~6.0.2`, ESLint `^10.3.0` and `@types/node` `^22` are aligned across `apps/api` and `apps/admin`; the unused `bcrypt` dependency is removed; the `web` image moves to `nginx/nginx-unprivileged:1.30-alpine`; and the GitHub Actions workflows use `actions/checkout@v7`, `docker/setup-buildx-action@v4`, `docker/login-action@v4`, `docker/metadata-action@v6` and `docker/build-push-action@v7`.
 - Bun is pinned to `1.5.0` (from `1.3.14`) in `package.json`, the `Dockerfile` and CI, and the documented minimum is Bun 1.5+. `bun.lock` is unchanged.
-- The production API image runs on Bun (`oven/bun:1.5.0-slim`, user `bun`) instead of Node.js 22; the image build, local development and the default test run still use Node.js. CI also runs the API suite on Bun (`test:bun`). The Compose healthcheck, `maintenance` and `/ready` probe keep the command name `node`, which both images provide, so an earlier Node.js image such as `sha-d75ee2c` can still be redeployed.
+- Everything runs on Bun 1.5.0 and Node.js is no longer used: the production API (`oven/bun:1.5.0-slim`, user `bun`), the image build, development, tests and CI. `bunfig.toml` makes package scripts use Bun even where Node.js is installed, `bun run test` runs the API suite on Bun, and the `test:bun` script is gone. The Compose healthcheck, `maintenance` and the `/ready` probe run `bun`, so an image from before `sha-81186f6` cannot be rolled back to; the deploy fails on such a tag before it stops the running stack.
 - `schema.prisma` now matches the applied migrations (`timestamptz` columns and the `idx_*` index names); no migration or database change is involved.
 - Documentation states that the deploy workflow applies pending Prisma migrations on every deploy of `main`, and corrects the CI, release, quick-start and design-source descriptions to match the repository.
 

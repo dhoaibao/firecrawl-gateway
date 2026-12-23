@@ -1,5 +1,4 @@
 import { gzipSync } from "node:zlib";
-import { SocketAddress } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
 // Capture the options the REAL createApp() passes to fastify-raw-body while
@@ -342,8 +341,7 @@ describe("proxy response headers through real Fastify", () => {
         .mockResolvedValue(undefined);
       const payload = JSON.stringify({ success: status === 200, status });
       const fetchMock = vi.fn().mockResolvedValue(
-        // On Bun the gateway decompresses upstream bodies itself; Node's `fetch` already has.
-        new Response(process.versions.bun ? gzipSync(payload) : payload, {
+        new Response(gzipSync(payload), {
           status,
           headers: {
             "content-type": "application/json",
@@ -533,9 +531,6 @@ describe("TRUST_PROXY IP/CIDR attribution through real Fastify", () => {
 
   it("matches SocketAddress-formatted dotted and hex IPv6 peers and forwarded chains while preserving genuine IPv4-mapped trust", async () => {
     const socketPeer = "::192.0.2.1";
-    // Node reports this peer in dotted form; Bun keeps the hex form, which is covered below.
-    if (!process.versions.bun)
-      expect(new SocketAddress({ address: "::c000:201", family: "ipv6" }).address).toBe(socketPeer);
 
     const requests = [
       { remoteAddress: socketPeer, forwardedFor: "2001:db8::50" },

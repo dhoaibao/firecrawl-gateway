@@ -18,7 +18,7 @@ Thanks for helping improve Firecrawl Gateway. The repository contains two indepe
 
 ## Local development
 
-Requirements are Bun 1.5+ and Node.js 22+.
+The only runtime you need is Bun 1.5+.
 
 ```bash
 bun install
@@ -38,11 +38,10 @@ bun run typecheck
 bun run lint
 bun run format:check
 bun run test
-bun run --cwd apps/api test:bun
 bun run build
 ```
 
-Production runs the API on Bun, so `test:bun` repeats the API suite there; `test` runs it on Node.js. Run them locally before opening a pull request. For admin-only changes, also run the checks from `apps/admin` as appropriate. Record the exact commands and outcomes in the pull request. CI (`deploy.yml`) also runs the migration smoke test against a disposable PostgreSQL service; it deploys nothing.
+Package scripts and the tests run on Bun, as production does (`bunfig.toml`). Run these checks locally before opening a pull request. For admin-only changes, also run the checks from `apps/admin` as appropriate. Record the exact commands and outcomes in the pull request. CI (`deploy.yml`) also runs the migration smoke test against a disposable PostgreSQL service; it deploys nothing.
 
 ## Pull requests and review
 

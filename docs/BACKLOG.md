@@ -11,21 +11,11 @@ Commit `c84dbf7` moves the production API from Node.js 22 to Bun 1.5.0. Local ch
 
 To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
 
-## Remove Node.js completely
-
-Start after production has been stable on Bun for 1 to 2 weeks.
-
-- [ ] Build stage of the root `Dockerfile` (`node:22-bookworm-slim`).
-- [ ] `setup-node` and the Node.js test run in `.github/workflows/deploy.yml`.
-- [ ] `engines` and the `dev`, `start`, `test` and `test:migration` scripts in `apps/api/package.json`, with `apps/api/scripts/dev.mjs`.
-- [ ] Node.js requirements in `QUICKSTART.md`, `CONTRIBUTING.md`, `SUPPORT.md`, `AGENTS.md`, `apps/api/README.md` and the bug report form.
-- [ ] The `node` command name in `deploy/gateway/docker-compose.yml` and the `/ready` probe in `docker-publish.yml`. Change it only when rolling back to `sha-d75ee2c` or earlier is no longer needed: those images have no `bun`.
-
 ## Move to the next Bun 1.5.x release
 
 Bun 1.5.0 was four days old when it was adopted.
 
-- [ ] Update every pin together: `package.json`, both the build stage and the `api` base image in the `Dockerfile`, and `.github/workflows/deploy.yml`.
-- [ ] Check whether `fetch` then reports a compressed body that was cut short. If it does, remove `apps/api/src/proxy/upstream-body.ts`. Node.js passes such a body on as complete until it is removed (above).
+- [ ] Update every pin together: `package.json`, the Bun base image in the `Dockerfile`, and `.github/workflows/deploy.yml`.
+- [ ] Check whether `fetch` then reports a compressed body that was cut short. If it does, remove `apps/api/src/proxy/upstream-body.ts`.
 - [ ] Check whether [oven-sh/bun#42200](https://github.com/oven-sh/bun/issues/42200) is fixed. It makes each metrics scrape walk the whole heap (13 to 14 ms locally, against 3 to 4 ms on Node.js).
 - [ ] Check whether [oven-sh/bun#21614](https://github.com/oven-sh/bun/issues/21614) is fixed, then drop the zod workaround in `apps/api/vitest.config.mjs`.

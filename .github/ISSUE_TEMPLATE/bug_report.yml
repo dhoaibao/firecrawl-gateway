@@ -48,8 +48,8 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: Include the relevant Bun, Node.js, deployment, and browser versions.
-      placeholder: Bun 1.5.x, Node.js 22.x, Docker, ...
+      description: Include the relevant Bun, deployment, and browser versions.
+      placeholder: Bun 1.5.x, Docker, ...
     validations:
       required: true
 

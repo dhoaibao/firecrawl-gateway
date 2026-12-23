@@ -59,12 +59,10 @@ services:
       - default
       - proxy
       - firecrawl
-    # `node` exists in the current Bun image (as a link to bun) and in the Node images up to
-    # sha-d75ee2c, so rolling back to one of those works. Do not change it to `bun`.
     healthcheck:
       test:
         - CMD
-        - node
+        - bun
         - -e
         - "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
       interval: 10s
@@ -101,7 +99,7 @@ services:
       gateway:
         condition: service_healthy
     command:
-      - node
+      - bun
       - -e
       - "const run=async()=>{try{const r=await fetch('http://gateway:'+(process.env.PORT||8080)+'/api/cron/maintenance',{headers:{authorization:'Bearer '+process.env.CRON_SECRET}});console.log('maintenance',r.status)}catch(e){console.error('maintenance failed',e.message)}};run();setInterval(run,86400000)"
 

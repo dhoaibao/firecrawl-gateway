@@ -1,7 +1,5 @@
 /**
  * Compressed upstream bodies, fetched from a real server so the runtime's own `fetch` is in play.
- * The truncation cases run on Bun only: Node's `fetch` still decompresses itself and, like Bun's,
- * passes a cut body off as complete.
  */
 import crypto from "node:crypto";
 import http from "node:http";
@@ -15,7 +13,6 @@ import { ProxyService } from "./proxy.service";
 
 const ENCRYPTION_KEY = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const CLOUD_KEY = "fc_cloud_key_1234567890";
-const onBun = Boolean(process.versions.bun);
 // Large and hard to compress, so decompression spans many chunks in both directions.
 const PAYLOAD = JSON.stringify({
   success: true,
@@ -28,8 +25,7 @@ const encoders: Record<string, (body: string) => Buffer> = {
   br: (body) => zlib.brotliCompressSync(body),
   zstd: (body) => zlib.zstdCompressSync(body),
 };
-// Node 22's `fetch` cannot decompress zstd, so the gateway only handles it on Bun.
-const encodings = onBun ? ["gzip", "deflate", "br", "zstd"] : ["gzip", "deflate", "br"];
+const encodings = Object.keys(encoders);
 
 const servers: http.Server[] = [];
 
@@ -190,8 +186,8 @@ describe("the accept-encoding sent upstream", () => {
   });
 });
 
-describe.runIf(onBun)("a compressed upstream body cut short", () => {
-  const cuts = ["gzip", "deflate", "br", "zstd"].map(
+describe("a compressed upstream body cut short", () => {
+  const cuts = encodings.map(
     (encoding) => [`${encoding}, half`, encoding, (body: Buffer) => body.length >> 1] as const,
   );
 
@@ -211,20 +207,17 @@ describe.runIf(onBun)("a compressed upstream body cut short", () => {
     expect(stored(metrics)).toBe(false);
   });
 
-  it.each(["gzip", "deflate", "br", "zstd"])(
-    "turns an error response into a gateway 502 (%s)",
-    async (encoding) => {
-      const whole = encoders[encoding]('{"success":false,"error":"nope"}');
+  it.each(encodings)("turns an error response into a gateway 502 (%s)", async (encoding) => {
+    const whole = encoders[encoding]('{"success":false,"error":"nope"}');
 
-      const { reply } = await scrape(encoding, whole.subarray(0, whole.length >> 1), 422);
+    const { reply } = await scrape(encoding, whole.subarray(0, whole.length >> 1), 422);
 
-      expect(reply.code).toHaveBeenCalledWith(502);
-      expect(JSON.parse(String(reply.send.mock.calls[0][0]))).toEqual({
-        success: false,
-        error: "Gateway upstream request failed",
-      });
-    },
-  );
+    expect(reply.code).toHaveBeenCalledWith(502);
+    expect(JSON.parse(String(reply.send.mock.calls[0][0]))).toEqual({
+      success: false,
+      error: "Gateway upstream request failed",
+    });
+  });
 
   it("answers 502 for a cut 429 without trying another Cloud key", async () => {
     const whole = zlib.gzipSync('{"success":false,"error":"rate limited"}');

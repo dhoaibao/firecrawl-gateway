@@ -5,13 +5,12 @@
   "type": "commonjs",
   "scripts": {
     "build": "prisma generate && tsc -p tsconfig.build.json",
-    "dev": "bun run build && node scripts/dev.mjs",
-    "start": "node dist/main.js",
+    "dev": "bun run build && bun scripts/dev.mjs",
+    "start": "bun dist/main.js",
     "lint": "eslint src",
     "typecheck": "prisma generate && tsc --noEmit -p tsconfig.json",
     "test": "vitest run",
-    "test:bun": "bun --bun vitest run",
-    "test:migration": "node scripts/migration-smoke.mjs",
+    "test:migration": "bun scripts/migration-smoke.mjs",
     "prisma": "prisma"
   },
   "dependencies": {
@@ -38,8 +37,5 @@
     "prisma": "^6.19.0",
     "typescript": "~6.0.2",
     "vitest": "^4.1.12"
-  },
-  "engines": {
-    "node": "22.x"
   }
 }

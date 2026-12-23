@@ -235,6 +235,9 @@ jobs:
           set -euo pipefail
           cd "$1"
           docker compose pull </dev/null
+          # The compose file runs `bun`, which images older than sha-81186f6 do not have. Fail
+          # here, while the running stack is still up, instead of after it has been stopped.
+          docker compose --profile tools run --rm -T --no-deps migrate bun --version </dev/null
           # Quiesce every database user before migrating (RELEASING.md: stop the API
           # first). This is a short outage on each deploy. If migrate fails the
           # services stay stopped; fix forward or redeploy an earlier tag.
@@ -264,8 +267,7 @@ jobs:
           ssh deploy bash -s -- "$DEPLOY_PATH" <<'REMOTE'
           set -euo pipefail
           cd "$1"
-          # `node` works in both the Bun image and the older Node images a rollback deploys.
-          if ! docker compose exec -T gateway node -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/ready',{redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))" </dev/null; then
+          if ! docker compose exec -T gateway bun -e "fetch('http://127.0.0.1:'+(process.env.PORT||8080)+'/ready',{redirect:'error',signal:AbortSignal.timeout(5000)}).then(r=>process.exit(r.status===200?0:1)).catch(()=>process.exit(1))" </dev/null; then
             echo "::error::gateway /ready probe failed after deploy"
             docker compose logs --tail 50 gateway </dev/null
             exit 1
