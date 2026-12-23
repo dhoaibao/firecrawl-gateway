@@ -15,6 +15,8 @@ All notable repository changes are documented here. This file follows the struct
 
 ### Changed
 
+- Leaving Configure or Cloud API Keys with unsaved edits, by a sidebar link, the browser's Back button or Logout, now asks before discarding them; a Cloud key typed but not yet added counts. The admin uses React Router's data router for this.
+- The dashboard's Request Volume chart is drawn by time: 24 equal spans from the oldest loaded request to the last update (to the newest match when a custom date leaves today out), with start and end times, instead of groups of four requests in which everything past the newest 180 was dropped.
 - The admin dashboard switches pages on the sidebar click: it fetches the other pages' code right after sign-in, and shows a loader at once if a page has not arrived yet, instead of leaving the previous page on screen.
 - A deploy without a pending migration no longer stops the gateway: `deploy/gateway/deploy.sh`, run by the deploy workflow, starts the new gateway beside the old one and switches `web` to it once it is ready. A new gateway that does not become ready fails the job and leaves the old one serving. `web` is still replaced, which takes about half a second, or up to 10 seconds while requests are running through it. A pending migration still stops the gateway first. A deploy that has started now finishes on the server if the SSH connection drops, and logs to `last-deploy.log`. `deploy/gateway/test-rollout.sh` tests all of this on a disposable stack, and CI runs shellcheck on both scripts.
 - The gateway's PostgreSQL now runs as the `postgres` service of `deploy/gateway/docker-compose.yml` (data in the `postgres_data` volume, not published on the host) instead of an external database. The compose file builds `DATABASE_URL` from `POSTGRES_USER`, `POSTGRES_PASSWORD`, and `POSTGRES_DB`; the deploy verification step also requires `postgres` to be running. Existing deployments must set `POSTGRES_PASSWORD` in the server `.env` and restore their data into the new container before deploying.
@@ -38,6 +40,8 @@ All notable repository changes are documented here. This file follows the struct
 
 ### Fixed
 
+- The dashboard no longer shows zeros and "Monitoring live traffic" when the audit data cannot be loaded: it shows the failure with a Retry button, or keeps the last data and says updates are failing. A background failure is toasted once per outage instead of on every refresh.
+- The Virtual API Keys table no longer turns empty when the page size changes or the last key on the last page is revoked.
 - The admin no longer lets Save replace stored settings or Cloud API keys after they failed to load: Configure and Cloud API Keys show the failure with a Retry button, and Save is enabled only when something changed. Cloud API Keys also warns when the API returns no key list, which includes keys it cannot decrypt.
 - An expired admin session now opens the login page instead of showing empty pages; identical error toasts no longer stack.
 - Admin pages no longer scroll sideways on narrow screens; wide tables scroll inside their own area.

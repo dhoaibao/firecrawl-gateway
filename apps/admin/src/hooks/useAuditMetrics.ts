@@ -1,14 +1,6 @@
 import { useMemo } from "react";
 import type { AuditEntry, AuditStats } from "@/types";
 
-const bucketCount = 24;
-
-export interface RequestBucket {
-  index: number;
-  success: number;
-  error: number;
-}
-
 export interface AuditMetrics {
   total: number;
   selfHosted: number;
@@ -31,25 +23,6 @@ export function formatLatency(value: number): string {
   if (!Number.isFinite(value)) return "0ms";
   if (value >= 1000) return `${(value / 1000).toFixed(2)}s`;
   return `${Math.round(value)}ms`;
-}
-
-export function buildRequestBuckets(entries: AuditEntry[]): RequestBucket[] {
-  const buckets = Array.from({ length: bucketCount }, (_, index) => ({
-    index,
-    success: 0,
-    error: 0,
-  }));
-
-  entries.slice(0, 180).forEach((entry, entryIndex) => {
-    const bucketIndex = bucketCount - 1 - Math.min(bucketCount - 1, Math.floor(entryIndex / 4));
-    if (entry.status_code >= 200 && entry.status_code < 400) {
-      buckets[bucketIndex].success += 1;
-    } else {
-      buckets[bucketIndex].error += 1;
-    }
-  });
-
-  return buckets;
 }
 
 export function statsToMetrics(stats: AuditStats): AuditMetrics {

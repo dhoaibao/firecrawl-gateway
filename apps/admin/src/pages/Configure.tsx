@@ -22,6 +22,7 @@ import {
 import { DEFAULT_ROUTE_MODE, ROUTE_MODES } from "@/lib/routing";
 import { useToast } from "@/hooks/useToast";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
+import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
 import PageLayout from "@/components/PageLayout";
 import EmptyState from "@/components/EmptyState";
 import { canSave, type LoadState } from "@/lib/settingsForm";
@@ -173,14 +174,7 @@ export default function Configure() {
     load === "ready" &&
     (JSON.stringify(settings) !== savedSnapshot || tokenDraft.trim() !== "" || removeToken);
 
-  useEffect(() => {
-    if (!isDirty) return;
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [isDirty]);
+  const leaveDialog = useUnsavedChanges(isDirty);
 
   function updateSetting(key: SettingKey, value: unknown) {
     setSettings((prev) => ({ ...prev, [key]: value }));
@@ -418,6 +412,7 @@ export default function Configure() {
         })}
       </div>
       {resetDialog}
+      {leaveDialog}
     </PageLayout>
   );
 }

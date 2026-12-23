@@ -60,7 +60,7 @@ A dark-themed, data-dense administrative dashboard for operating a hybrid Firecr
 ## Layout System
 
 - **App shell:** fixed 240 px left sidebar (`w-60`) on desktop; mobile uses a top bar and drawer overlay.
-- **Router basename:** Admin UI is root-hosted (`BrowserRouter` uses the default `/` basename). API calls go through `apps/admin/src/lib/api.ts`, which defaults to same-origin `/admin/api/*` paths (used by the shipped Docker setup) and optionally prepends `VITE_API_BASE_URL` when hosted separately.
+- **Router basename:** Admin UI is root-hosted (the data router from `createBrowserRouter` uses the default `/` basename). API calls go through `apps/admin/src/lib/api.ts`, which defaults to same-origin `/admin/api/*` paths (used by the shipped Docker setup) and optionally prepends `VITE_API_BASE_URL` when hosted separately.
 - **Content max-width:** `max-w-[1680px]` centered with `mx-auto`.
 - **Content padding:** `px-4 py-4 lg:px-6`.
 - **Main content offset:** `pt-14 lg:pt-0` to clear the mobile top bar.
@@ -240,11 +240,11 @@ Use the components in `apps/admin/src/components/ui/`. Do not introduce new thir
 5. **Page layout must use `PageLayout`** for consistent title/action/header spacing.
 6. **Tables must use `DataTable` or `Table` primitives** and include an `EmptyState` when data is absent.
 7. **Loading states:** use `PageSkeleton` for full-page loads, `Skeleton` for partial content, and inline spinner icons for button actions.
-8. **Toast feedback:** use `useToast()` for all async success/error feedback instead of inline alerts, except for persistent form-level errors. Identical error toasts share one id and update in place.
+8. **Toast feedback:** use `useToast()` for all async success/error feedback instead of inline alerts, except for persistent form-level errors. Identical error toasts share one id and update in place. A polled source toasts once per outage (`createOutageNotice` in `lib/dashboardFeed.ts`), except after a load the user asked for; while it keeps failing the page says so in place and keeps the last data, and a page whose first load failed shows an `EmptyState` with Retry instead of zeros.
 9. **Icons:** import from `lucide-react`; do not add new icon sets.
 10. **Routes:** pages are lazy-loaded in `App.tsx` with `lazyPage` (`lib/lazyPage.ts`); add new pages inside the authenticated layout unless they are public, and list each in `signedInPages` so it is fetched before the first click. Keep the admin root-hosted and use the API base helper for API calls.
 11. **Reorderable lists:** Configure uses accessible up/down `Button` controls rather than a drag-and-drop dependency; do not introduce a drag-and-drop library without explicit approval.
-12. **Settings pages:** when the first load fails, show an `EmptyState` with Retry instead of the form, and enable Save only through `canSave` (`lib/settingsForm.ts`). Call admin endpoints through `lib/api.ts`: a 401 there signs the UI out.
+12. **Settings pages:** when the first load fails, show an `EmptyState` with Retry instead of the form, and enable Save only through `canSave` (`lib/settingsForm.ts`). Call admin endpoints through `lib/api.ts`: a 401 there signs the UI out. A page with a Save button calls `useUnsavedChanges` (`hooks/useUnsavedChanges.tsx`) and renders the dialog it returns, so leaving by link, Back, Logout, refresh or tab close asks first; an expired session goes to the login page without asking.
 13. **EmptyState actions** currently use a custom button styled like `Button default`; prefer migrating to the `Button` primitive for consistency.
 
 ## Verification Checklist

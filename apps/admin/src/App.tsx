@@ -1,5 +1,11 @@
 import { Suspense, useEffect } from "react";
-import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
+import {
+  createBrowserRouter,
+  Navigate,
+  Outlet,
+  RouterProvider,
+  useLocation,
+} from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { resolveAuthGuard } from "@/lib/auth";
 import { lazyPage } from "@/lib/lazyPage";
@@ -59,39 +65,64 @@ function AuthenticatedLayout() {
   );
 }
 
+function RootLayout() {
+  return (
+    // Inside the route tree: a data router would otherwise catch page errors with its own screen.
+    <ErrorBoundary>
+      {/* A followed hash adds a history entry the router did not create, and Back onto such an
+          entry cannot be blocked, so move focus without navigating. */}
+      <a
+        href="#content"
+        className="skip-link"
+        onClick={(event) => {
+          event.preventDefault();
+          document.getElementById("content")?.focus();
+        }}
+      >
+        Skip to content
+      </a>
+      <Outlet />
+    </ErrorBoundary>
+  );
+}
+
+// A data router, because blocking a navigation away from unsaved edits needs one.
+const router = createBrowserRouter([
+  {
+    element: <RootLayout />,
+    children: [
+      {
+        path: "/login",
+        element: (
+          <Suspense fallback={<LoadingScreen />}>
+            <Login />
+          </Suspense>
+        ),
+      },
+      {
+        element: (
+          <RequireAuth>
+            <AuthenticatedLayout />
+          </RequireAuth>
+        ),
+        children: [
+          { path: "/", element: <Dashboard /> },
+          { path: "/api-keys", element: <ApiKeys /> },
+          { path: "/cloud-keys", element: <CloudKeys /> },
+          { path: "/configure", element: <Configure /> },
+          { path: "/account", element: <Account /> },
+        ],
+      },
+      { path: "*", element: <Navigate to="/" replace /> },
+    ],
+  },
+]);
+
 export default function App() {
   return (
     <ErrorBoundary>
       <ToastProvider>
-        <BrowserRouter>
-          <a href="#content" className="skip-link">
-            Skip to content
-          </a>
-          <Routes>
-            <Route
-              path="/login"
-              element={
-                <Suspense fallback={<LoadingScreen />}>
-                  <Login />
-                </Suspense>
-              }
-            />
-            <Route
-              element={
-                <RequireAuth>
-                  <AuthenticatedLayout />
-                </RequireAuth>
-              }
-            >
-              <Route path="/" element={<Dashboard />} />
-              <Route path="/api-keys" element={<ApiKeys />} />
-              <Route path="/cloud-keys" element={<CloudKeys />} />
-              <Route path="/configure" element={<Configure />} />
-              <Route path="/account" element={<Account />} />
-            </Route>
-            <Route path="*" element={<Navigate to="/" replace />} />
-          </Routes>
-        </BrowserRouter>
+        <RouterProvider router={router} />
       </ToastProvider>
     </ErrorBoundary>
   );

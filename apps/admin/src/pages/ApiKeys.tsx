@@ -31,6 +31,7 @@ import EmptyState from "@/components/EmptyState";
 import DataTable from "@/components/DataTable";
 import PageLayout from "@/components/PageLayout";
 import { api } from "@/lib/api";
+import { paginate } from "@/lib/pagination";
 import { formatDate } from "@/lib/date";
 import { getGatewayUrl } from "@/lib/gateway";
 import { formatLatency } from "@/hooks/useAuditMetrics";
@@ -135,8 +136,9 @@ export default function ApiKeys() {
     return matchesSearch && matchesStatus;
   });
 
-  const totalPages = Math.max(1, Math.ceil(filteredKeys.length / pageSize));
-  const paginatedKeys = filteredKeys.slice((page - 1) * pageSize, page * pageSize);
+  // Revoking the last key on the last page must not leave that page empty.
+  const pageBounds = paginate(filteredKeys.length, page, pageSize);
+  const paginatedKeys = filteredKeys.slice(pageBounds.start, pageBounds.end);
 
   const fetchKeys = useCallback(async () => {
     try {
@@ -880,12 +882,15 @@ export default function ApiKeys() {
           }
         />
         <Pagination
-          currentPage={page}
-          totalPages={totalPages}
+          currentPage={pageBounds.page}
+          totalPages={pageBounds.pageCount}
           totalItems={filteredKeys.length}
           pageSize={pageSize}
           onPageChange={setPage}
-          onPageSizeChange={setPageSize}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setPage(1);
+          }}
         />
       </div>
 

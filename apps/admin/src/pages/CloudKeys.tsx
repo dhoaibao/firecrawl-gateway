@@ -5,6 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/useToast";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
+import { useUnsavedChanges } from "@/hooks/useUnsavedChanges";
 import PageLayout from "@/components/PageLayout";
 import EmptyState from "@/components/EmptyState";
 import { api } from "@/lib/api";
@@ -218,14 +219,8 @@ export default function CloudKeys() {
 
   const isDirty = load === "ready" && JSON.stringify(toEntries(apiKeyRows)) !== savedSnapshot;
 
-  useEffect(() => {
-    if (!isDirty) return;
-    const handleBeforeUnload = (event: BeforeUnloadEvent) => {
-      event.preventDefault();
-    };
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [isDirty]);
+  // A typed but not yet added key would be lost too, though there is nothing to save yet.
+  const leaveDialog = useUnsavedChanges(isDirty || (load === "ready" && newKey.trim() !== ""));
 
   function addApiKey() {
     const trimmed = newKey.trim();
@@ -274,6 +269,7 @@ export default function CloudKeys() {
       variant: "warning",
       onConfirm: async () => {
         setLoad("loading");
+        setNewKey("");
         if (await fetchSettings()) addToast("Cloud API keys reset", "success");
       },
     });
@@ -452,6 +448,7 @@ export default function CloudKeys() {
         </div>
       </Card>
       {resetDialog}
+      {leaveDialog}
     </PageLayout>
   );
 }

@@ -8,6 +8,7 @@ import {
   Search,
   Server,
   Trash2,
+  TriangleAlert,
   X,
 } from "lucide-react";
 
@@ -18,12 +19,19 @@ import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
 import { useToast } from "@/hooks/useToast";
+import { useAuditMetrics, statsToMetrics, formatPercent } from "@/hooks/useAuditMetrics";
+import { buildRequestBuckets, chartEnd, formatBucketTime } from "@/lib/requestBuckets";
+import { paginate } from "@/lib/pagination";
 import {
-  useAuditMetrics,
-  statsToMetrics,
-  formatPercent,
-  buildRequestBuckets,
-} from "@/hooks/useAuditMetrics";
+  createOutageNotice,
+  feedFailed,
+  feedSucceeded,
+  feedView,
+  initialFeed,
+  liveStatus,
+  mustReport,
+} from "@/lib/dashboardFeed";
+import EmptyState from "@/components/EmptyState";
 import { RequestVolumeChart } from "@/components/RequestVolumeChart";
 import { StatusCodeChart } from "@/components/StatusCodeChart";
 import { TopEndpointsChart } from "@/components/TopEndpointsChart";
@@ -43,6 +51,9 @@ import type {
   CreditUsageItem,
   AuditStats,
 } from "@/types";
+
+// The audit endpoints return at most this many requests.
+const loadedLimit = 500;
 
 const datePresets: Array<{ label: string; value: DateRange }> = [
   { label: "All", value: "all" },
@@ -81,7 +92,13 @@ export default function Dashboard() {
   const [selectedEntry, setSelectedEntry] = useState<AuditEntry | null>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [copiedField, setCopiedField] = useState<string | null>(null);
+  const [feed, setFeed] = useState(initialFeed);
+  const [auditOutage] = useState(createOutageNotice);
+  const [creditOutage] = useState(createOutageNotice);
   const fetchingRef = useRef(false);
+  // Set by Retry and `r`, so a load already in flight still reports to the person who asked.
+  const requestedRef = useRef(false);
+  const failedFirstLoadRef = useRef(false);
   const statsQueryRef = useRef("");
   const statsSeqRef = useRef(0);
   const creditUsageFetchingRef = useRef(false);
@@ -117,7 +134,7 @@ export default function Dashboard() {
 
       const merged = [...newEntries, ...current]
         .sort((a, b) => (b.created_at > a.created_at ? 1 : b.created_at < a.created_at ? -1 : 0))
-        .slice(0, 500);
+        .slice(0, loadedLimit);
       replaceEntries(merged);
       return newEntries.length;
     },
@@ -150,8 +167,9 @@ export default function Dashboard() {
   );
 
   const fetchData = useCallback(
-    async (options?: { full?: boolean }) => {
+    async (options?: { full?: boolean; requested?: boolean }) => {
       const full = options?.full ?? false;
+      if (options?.requested) requestedRef.current = true;
       if (fetchingRef.current) return;
       fetchingRef.current = true;
       try {
@@ -167,15 +185,19 @@ export default function Dashboard() {
           lastFullRefreshAtRef.current = Date.now();
         } else changed = mergeEntries(incoming) > 0;
         if (changed) void loadStats();
+        auditOutage.succeeded();
+        setFeed((current) => feedSucceeded(current, Date.now()));
       } catch (err) {
         const msg = err instanceof Error ? err.message : "Failed to load audit data";
-        addToast(msg, "error");
+        setFeed(feedFailed);
+        if (auditOutage.failed(mustReport(err, requestedRef.current))) addToast(msg, "error");
       } finally {
+        requestedRef.current = false;
         fetchingRef.current = false;
         setLoading(false);
       }
     },
-    [addToast, loadStats, mergeEntries, replaceEntries],
+    [addToast, auditOutage, loadStats, mergeEntries, replaceEntries],
   );
 
   const fetchCreditUsage = useCallback(async () => {
@@ -185,13 +207,14 @@ export default function Dashboard() {
     try {
       const json = await api.get<{ data: CreditUsageItem[] }>("/admin/api/settings/credit-usage");
       setCreditUsage(Array.isArray(json.data) ? json.data : []);
+      creditOutage.succeeded();
     } catch (err) {
       const msg = err instanceof Error ? err.message : "Failed to load credit usage";
-      addToast(msg, "error");
+      if (creditOutage.failed(mustReport(err, false))) addToast(msg, "error");
     } finally {
       creditUsageFetchingRef.current = false;
     }
-  }, [addToast]);
+  }, [addToast, creditOutage]);
 
   // Key names only label the API-key filter and detail drawer, so they load once.
   const fetchApiKeys = useCallback(async () => {
@@ -323,6 +346,21 @@ export default function Dashboard() {
     const timer = window.setTimeout(() => void fetchApiKeys(), 0);
     return () => window.clearTimeout(timer);
   }, [fetchApiKeys]);
+
+  // What failed alongside the first load is fetched again once the audit data arrives.
+  const view = feedView(feed);
+  useEffect(() => {
+    if (view === "failed") failedFirstLoadRef.current = true;
+    if (view !== "ready" || !failedFirstLoadRef.current) return;
+    failedFirstLoadRef.current = false;
+    const timer = window.setTimeout(() => {
+      void fetchApiKeys();
+      void fetchCreditUsage();
+    }, 0);
+    return () => window.clearTimeout(timer);
+  }, [view, fetchApiKeys, fetchCreditUsage]);
+
+  const status = liveStatus(feed, live, (at) => new Date(at).toLocaleTimeString());
 
   const apiKeyLabels = useMemo(
     () => new Map(apiKeys.map((key) => [key.id, `${key.name} (${key.key_prefix}…)`])),
@@ -457,10 +495,12 @@ export default function Dashboard() {
   ]);
 
   const filteredMetrics = useAuditMetrics(filteredEntries);
-  const pageCount = Math.max(1, Math.ceil(filteredEntries.length / pageSize));
-  const visiblePage = Math.min(currentPage, pageCount);
-  const pageStart = filteredEntries.length ? (visiblePage - 1) * pageSize : 0;
-  const pageEnd = Math.min(pageStart + pageSize, filteredEntries.length);
+  const {
+    page: visiblePage,
+    pageCount,
+    start: pageStart,
+    end: pageEnd,
+  } = paginate(filteredEntries.length, currentPage, pageSize);
   const paginatedEntries = filteredEntries.slice(pageStart, pageEnd);
   const allVisibleSelected =
     paginatedEntries.length > 0 && paginatedEntries.every((entry) => selectedIds.has(entry.id));
@@ -483,7 +523,27 @@ export default function Dashboard() {
       return next;
     });
   }, [allVisibleSelected, paginatedEntries]);
-  const requestBuckets = useMemo(() => buildRequestBuckets(filteredEntries), [filteredEntries]);
+  const bucketsEnd = chartEnd(
+    dateRange,
+    { day: dayFilter, month: monthFilter, year: yearFilter },
+    feed.lastSuccessAt ?? 0,
+  );
+  const requestBuckets = useMemo(
+    () => buildRequestBuckets(filteredEntries, bucketsEnd),
+    [filteredEntries, bucketsEnd],
+  );
+  const bucketed = requestBuckets.reduce((sum, b) => sum + b.success + b.error, 0);
+  const historyCapped = entries.length >= loadedLimit;
+  const volumeLabel =
+    requestBuckets.length === 0
+      ? "Request volume chart with no data"
+      : (() => {
+          const start = requestBuckets[0].start;
+          const end = requestBuckets[requestBuckets.length - 1].end;
+          const time = (at: number) => formatBucketTime(at, start, end);
+          const note = historyCapped ? `, from the latest ${loadedLimit} requests` : "";
+          return `Request volume chart showing ${bucketed} requests from ${time(start)} to ${time(end)}${note}`;
+        })();
 
   // Active filter chips
   const activeFilters = useMemo(() => {
@@ -643,7 +703,7 @@ export default function Dashboard() {
         document.querySelector<HTMLInputElement>('input[placeholder="Search logs"]')?.focus();
       } else if (event.key.toLowerCase() === "r") {
         event.preventDefault();
-        void fetchData({ full: true });
+        void fetchData({ full: true, requested: true });
       }
     };
     document.addEventListener("keydown", handleShortcut);
@@ -693,14 +753,22 @@ export default function Dashboard() {
                 <h1 className="text-sm font-semibold tracking-tight text-foreground">
                   Gateway overview
                 </h1>
-                <p className="mt-0.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <p
+                  role="status"
+                  className={cn(
+                    "mt-0.5 flex items-center gap-1.5 text-[11px]",
+                    status.tone === "failing" ? "text-danger-fg" : "text-muted-foreground",
+                  )}
+                >
                   <span
                     className={cn(
-                      "size-1.5 rounded-full",
-                      live ? "bg-success" : "bg-muted-foreground",
+                      "size-1.5 shrink-0 rounded-full",
+                      status.tone === "live" && "bg-success",
+                      status.tone === "failing" && "bg-danger",
+                      status.tone === "paused" && "bg-muted-foreground",
                     )}
                   />
-                  {live ? "Monitoring live traffic" : "Live updates paused"}
+                  {status.text}
                 </p>
               </div>
             </div>
@@ -781,287 +849,302 @@ export default function Dashboard() {
       </section>
 
       <section className="mx-auto flex max-w-[1680px] flex-col gap-4 px-4 py-6 lg:px-6">
-        <div>
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Overview
-          </p>
-          <h2 className="mt-1 text-base font-semibold tracking-tight text-foreground">
-            Gateway health at a glance
-          </h2>
-        </div>
+        {view === "failed" ? (
+          <EmptyState
+            icon={TriangleAlert}
+            title="Could not load the audit data"
+            description={
+              live
+                ? "The dashboard retries automatically while live updates are on."
+                : "Live updates are paused."
+            }
+            action={{
+              label: "Retry",
+              onClick: () => void fetchData({ full: true, requested: true }),
+            }}
+          />
+        ) : (
+          <>
+            <div>
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Overview
+              </p>
+              <h2 className="mt-1 text-base font-semibold tracking-tight text-foreground">
+                Gateway health at a glance
+              </h2>
+            </div>
 
-        <MetricsGrid
-          metrics={metrics}
-          loading={loading}
-          creditUsage={creditUsage}
-          allTime={useAllTimeStats}
-          filtered={activeFilters.length > 0}
-        />
+            <MetricsGrid
+              metrics={metrics}
+              loading={loading}
+              creditUsage={creditUsage}
+              allTime={useAllTimeStats}
+              filtered={activeFilters.length > 0}
+            />
 
-        <div className="mt-4">
-          <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
-            Traffic analysis
-          </p>
-          <h2 className="mt-1 text-base font-semibold tracking-tight text-foreground">
-            Requests and performance
-          </h2>
-        </div>
+            <div className="mt-4">
+              <p className="text-[11px] font-medium uppercase tracking-wider text-muted-foreground">
+                Traffic analysis
+              </p>
+              <h2 className="mt-1 text-base font-semibold tracking-tight text-foreground">
+                Requests and performance
+              </h2>
+            </div>
 
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
-            <CardHeader className="border-b border-white/[0.06] bg-surface-3 px-5 py-4">
-              <div className="flex flex-col gap-4">
+            <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+              <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
+                <CardHeader className="border-b border-white/[0.06] bg-surface-3 px-5 py-4">
+                  <div className="flex flex-col gap-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex items-center gap-2">
+                        <BarChart3 className="size-4 text-muted-foreground" />
+                        <CardTitle className="text-sm font-semibold text-foreground">
+                          Gateway Request Volume
+                        </CardTitle>
+                      </div>
+                      <div className="flex items-center gap-3 text-xs">
+                        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                          <span className="size-2 rounded-full bg-success" /> Success
+                        </span>
+                        <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                          <span className="size-2 rounded-full bg-danger" /> Error
+                        </span>
+                      </div>
+                    </div>
+                    <div role="img" aria-label={volumeLabel}>
+                      <RequestVolumeChart buckets={requestBuckets} capped={historyCapped} />
+                    </div>
+                  </div>
+                </CardHeader>
+              </Card>
+
+              <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
+                <CardHeader className="border-b border-white/[0.06] bg-surface-3 px-5 py-4">
+                  <div className="flex flex-col gap-4">
+                    <div className="flex items-center gap-2">
+                      <Activity className="size-4 text-muted-foreground" />
+                      <CardTitle className="text-sm font-semibold text-foreground">
+                        Status Code Distribution
+                      </CardTitle>
+                    </div>
+                    <div
+                      role="img"
+                      aria-label={`Status code distribution for ${filteredEntries.length} requests`}
+                    >
+                      <StatusCodeChart entries={filteredEntries} />
+                    </div>
+                  </div>
+                </CardHeader>
+              </Card>
+
+              <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
+                <CardHeader className="border-b border-white/[0.06] bg-surface-3 px-5 py-4">
+                  <div className="flex flex-col gap-4">
+                    <div className="flex items-center gap-2">
+                      <Server className="size-4 text-muted-foreground" />
+                      <CardTitle className="text-sm font-semibold text-foreground">
+                        Top Endpoints
+                      </CardTitle>
+                    </div>
+                    <div
+                      role="img"
+                      aria-label={`Top endpoints chart for ${filteredEntries.length} requests`}
+                    >
+                      <TopEndpointsChart entries={filteredEntries} />
+                    </div>
+                  </div>
+                </CardHeader>
+              </Card>
+
+              <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
+                <CardHeader className="border-b border-white/[0.06] bg-surface-3 px-5 py-4">
+                  <div className="flex flex-col gap-4">
+                    <div className="flex items-center gap-2">
+                      <Clock className="size-4 text-muted-foreground" />
+                      <CardTitle className="text-sm font-semibold text-foreground">
+                        Latency Distribution
+                      </CardTitle>
+                    </div>
+                    <div
+                      role="img"
+                      aria-label={`Latency distribution for ${filteredEntries.length} requests`}
+                    >
+                      <LatencyDistributionChart entries={filteredEntries} />
+                    </div>
+                  </div>
+                </CardHeader>
+              </Card>
+            </div>
+
+            {/* Request History table */}
+            <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
+              <CardHeader className="grid-cols-[minmax(0,1fr)] border-b border-white/[0.06] bg-surface-3 px-5 py-4">
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <BarChart3 className="size-4 text-muted-foreground" />
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Database className="size-4 text-muted-foreground" />
                     <CardTitle className="text-sm font-semibold text-foreground">
-                      Gateway Request Volume
+                      Request History
                     </CardTitle>
+                    <Badge
+                      variant="outline"
+                      className="border-white/[0.06] bg-white/[0.02] text-muted-foreground"
+                    >
+                      {filteredEntries.length} visible
+                    </Badge>
+                    <Badge
+                      variant="outline"
+                      className="border-white/[0.08] bg-surface-2 text-muted-foreground"
+                    >
+                      <span className="size-1.5 rounded-full bg-success" />
+                      Success {formatPercent(metrics.successShare)}
+                    </Badge>
+                    <Badge
+                      variant="outline"
+                      className="border-white/[0.08] bg-surface-2 text-muted-foreground"
+                    >
+                      <span className="size-1.5 rounded-full bg-info" />
+                      Cloud {formatPercent(metrics.cloudShare)}
+                    </Badge>
+                    <Badge
+                      variant="outline"
+                      className="border-white/[0.08] bg-surface-2 text-muted-foreground"
+                    >
+                      <span className="size-1.5 rounded-full bg-warning" />
+                      Fallback {formatPercent(metrics.fallbackShare)}
+                    </Badge>
                   </div>
-                  <div className="flex items-center gap-3 text-xs">
-                    <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                      <span className="size-2 rounded-full bg-success" /> Success
-                    </span>
-                    <span className="inline-flex items-center gap-1.5 text-muted-foreground">
-                      <span className="size-2 rounded-full bg-danger" /> Error
-                    </span>
+                  <div className="flex flex-wrap items-center gap-2">
+                    {selectedIds.size > 0 && (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        className="h-6 border-danger-muted/50 bg-danger-muted/20 text-danger-fg shadow-none transition-colors hover:bg-danger-muted/40"
+                        onClick={confirmDeleteSelected}
+                        disabled={deleting}
+                      >
+                        <Trash2 className="size-3" />
+                        Delete {selectedIds.size} selected
+                      </Button>
+                    )}
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      className="h-6 border-danger-muted/50 bg-danger-muted/20 text-danger-fg shadow-none transition-colors hover:bg-danger-muted/40"
+                      onClick={() => {
+                        setDeleteFilter("today");
+                        setShowDeleteDialog(true);
+                      }}
+                    >
+                      <Trash2 className="size-3" />
+                      Delete History
+                    </Button>
                   </div>
                 </div>
-                <div
-                  role="img"
-                  aria-label={`Request volume chart showing ${requestBuckets.reduce((sum, b) => sum + b.success + b.error, 0)} requests across ${requestBuckets.length} time buckets`}
-                >
-                  <RequestVolumeChart buckets={requestBuckets} />
-                </div>
-              </div>
-            </CardHeader>
-          </Card>
 
-          <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
-            <CardHeader className="border-b border-white/[0.06] bg-surface-3 px-5 py-4">
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-2">
-                  <Activity className="size-4 text-muted-foreground" />
-                  <CardTitle className="text-sm font-semibold text-foreground">
-                    Status Code Distribution
-                  </CardTitle>
-                </div>
-                <div
-                  role="img"
-                  aria-label={`Status code distribution for ${filteredEntries.length} requests`}
-                >
-                  <StatusCodeChart entries={filteredEntries} />
-                </div>
-              </div>
-            </CardHeader>
-          </Card>
+                {/* Active filter chips */}
+                {activeFilters.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
+                    <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                      Active
+                    </span>
+                    {activeFilters.map((filter) => (
+                      <Badge
+                        key={filter.key}
+                        variant="secondary"
+                        className="max-w-full cursor-pointer gap-1 border-white/[0.06] bg-white/[0.06] text-foreground transition-colors hover:bg-white/[0.12]"
+                        onClick={filter.clear}
+                      >
+                        <span className="truncate">{filter.label}</span>
+                        <X className="size-3" />
+                      </Badge>
+                    ))}
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="sm"
+                      className="ml-auto h-7 text-xs text-muted-foreground"
+                      onClick={clearAllFilters}
+                    >
+                      Clear all
+                    </Button>
+                  </div>
+                )}
 
-          <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
-            <CardHeader className="border-b border-white/[0.06] bg-surface-3 px-5 py-4">
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-2">
-                  <Server className="size-4 text-muted-foreground" />
-                  <CardTitle className="text-sm font-semibold text-foreground">
-                    Top Endpoints
-                  </CardTitle>
-                </div>
-                <div
-                  role="img"
-                  aria-label={`Top endpoints chart for ${filteredEntries.length} requests`}
-                >
-                  <TopEndpointsChart entries={filteredEntries} />
-                </div>
-              </div>
-            </CardHeader>
-          </Card>
-
-          <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
-            <CardHeader className="border-b border-white/[0.06] bg-surface-3 px-5 py-4">
-              <div className="flex flex-col gap-4">
-                <div className="flex items-center gap-2">
-                  <Clock className="size-4 text-muted-foreground" />
-                  <CardTitle className="text-sm font-semibold text-foreground">
-                    Latency Distribution
-                  </CardTitle>
-                </div>
-                <div
-                  role="img"
-                  aria-label={`Latency distribution for ${filteredEntries.length} requests`}
-                >
-                  <LatencyDistributionChart entries={filteredEntries} />
-                </div>
-              </div>
-            </CardHeader>
-          </Card>
-        </div>
-
-        {/* Request History table */}
-        <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
-          <CardHeader className="grid-cols-[minmax(0,1fr)] border-b border-white/[0.06] bg-surface-3 px-5 py-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div className="flex flex-wrap items-center gap-2">
-                <Database className="size-4 text-muted-foreground" />
-                <CardTitle className="text-sm font-semibold text-foreground">
-                  Request History
-                </CardTitle>
-                <Badge
-                  variant="outline"
-                  className="border-white/[0.06] bg-white/[0.02] text-muted-foreground"
-                >
-                  {filteredEntries.length} visible
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className="border-white/[0.08] bg-surface-2 text-muted-foreground"
-                >
-                  <span className="size-1.5 rounded-full bg-success" />
-                  Success {formatPercent(metrics.successShare)}
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className="border-white/[0.08] bg-surface-2 text-muted-foreground"
-                >
-                  <span className="size-1.5 rounded-full bg-info" />
-                  Cloud {formatPercent(metrics.cloudShare)}
-                </Badge>
-                <Badge
-                  variant="outline"
-                  className="border-white/[0.08] bg-surface-2 text-muted-foreground"
-                >
-                  <span className="size-1.5 rounded-full bg-warning" />
-                  Fallback {formatPercent(metrics.fallbackShare)}
-                </Badge>
-              </div>
-              <div className="flex flex-wrap items-center gap-2">
-                {selectedIds.size > 0 && (
+                <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
+                  <span className="mr-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
+                    Saved views
+                  </span>
                   <Button
                     variant="outline"
                     size="sm"
-                    className="h-6 border-danger-muted/50 bg-danger-muted/20 text-danger-fg shadow-none transition-colors hover:bg-danger-muted/40"
-                    onClick={confirmDeleteSelected}
-                    disabled={deleting}
+                    className="h-7 bg-surface-1 text-xs"
+                    onClick={() => applySavedView("errors")}
                   >
-                    <Trash2 className="size-3" />
-                    Delete {selectedIds.size} selected
+                    5xx errors
                   </Button>
-                )}
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="h-6 border-danger-muted/50 bg-danger-muted/20 text-danger-fg shadow-none transition-colors hover:bg-danger-muted/40"
-                  onClick={() => {
-                    setDeleteFilter("today");
-                    setShowDeleteDialog(true);
-                  }}
-                >
-                  <Trash2 className="size-3" />
-                  Delete History
-                </Button>
-              </div>
-            </div>
-
-            {/* Active filter chips */}
-            {activeFilters.length > 0 && (
-              <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
-                <span className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                  Active
-                </span>
-                {activeFilters.map((filter) => (
-                  <Badge
-                    key={filter.key}
-                    variant="secondary"
-                    className="max-w-full cursor-pointer gap-1 border-white/[0.06] bg-white/[0.06] text-foreground transition-colors hover:bg-white/[0.12]"
-                    onClick={filter.clear}
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 bg-surface-1 text-xs"
+                    onClick={() => applySavedView("fallbacks")}
                   >
-                    <span className="truncate">{filter.label}</span>
-                    <X className="size-3" />
-                  </Badge>
-                ))}
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  className="ml-auto h-7 text-xs text-muted-foreground"
-                  onClick={clearAllFilters}
-                >
-                  Clear all
-                </Button>
-              </div>
-            )}
+                    Fallbacks
+                  </Button>
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    className="h-7 bg-surface-1 text-xs"
+                    onClick={() => applySavedView("slow")}
+                  >
+                    Slow requests
+                  </Button>
+                </div>
 
-            <div className="flex flex-wrap items-center gap-2 border-t border-white/[0.06] pt-3">
-              <span className="mr-1 text-[11px] font-medium uppercase tracking-wide text-muted-foreground">
-                Saved views
-              </span>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 bg-surface-1 text-xs"
-                onClick={() => applySavedView("errors")}
-              >
-                5xx errors
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 bg-surface-1 text-xs"
-                onClick={() => applySavedView("fallbacks")}
-              >
-                Fallbacks
-              </Button>
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 bg-surface-1 text-xs"
-                onClick={() => applySavedView("slow")}
-              >
-                Slow requests
-              </Button>
-            </div>
+                <FilterBar
+                  dateRange={dateRange}
+                  setDateRange={setDateRange}
+                  dayFilter={dayFilter}
+                  setDayFilter={setDayFilter}
+                  monthFilter={monthFilter}
+                  setMonthFilter={setMonthFilter}
+                  yearFilter={yearFilter}
+                  setYearFilter={setYearFilter}
+                  backendFilter={backendFilter}
+                  setBackendFilter={setBackendFilter}
+                  fallbackOnly={fallbackOnly}
+                  setFallbackOnly={setFallbackOnly}
+                  statusFilter={statusFilter}
+                  setStatusFilter={setStatusFilter}
+                  apiKeyFilter={apiKeyFilter}
+                  setApiKeyFilter={setApiKeyFilter}
+                  apiKeys={apiKeys}
+                  onChange={() => setCurrentPage(1)}
+                />
+              </CardHeader>
 
-            <FilterBar
-              dateRange={dateRange}
-              setDateRange={setDateRange}
-              dayFilter={dayFilter}
-              setDayFilter={setDayFilter}
-              monthFilter={monthFilter}
-              setMonthFilter={setMonthFilter}
-              yearFilter={yearFilter}
-              setYearFilter={setYearFilter}
-              backendFilter={backendFilter}
-              setBackendFilter={setBackendFilter}
-              fallbackOnly={fallbackOnly}
-              setFallbackOnly={setFallbackOnly}
-              statusFilter={statusFilter}
-              setStatusFilter={setStatusFilter}
-              apiKeyFilter={apiKeyFilter}
-              setApiKeyFilter={setApiKeyFilter}
-              apiKeys={apiKeys}
-              onChange={() => setCurrentPage(1)}
-            />
-          </CardHeader>
-
-          <RequestHistoryTable
-            loading={loading}
-            totalEntries={filteredEntries.length}
-            rows={paginatedEntries}
-            pageStart={pageStart}
-            pageEnd={pageEnd}
-            visiblePage={visiblePage}
-            pageCount={pageCount}
-            pageSize={pageSize}
-            selectedIds={selectedIds}
-            allVisibleSelected={allVisibleSelected}
-            onToggleVisible={toggleVisibleSelection}
-            onToggleEntry={toggleEntrySelection}
-            onSelectEntry={setSelectedEntry}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setCurrentPage(1);
-            }}
-            onPageChange={setCurrentPage}
-          />
-        </Card>
+              <RequestHistoryTable
+                loading={loading}
+                totalEntries={filteredEntries.length}
+                rows={paginatedEntries}
+                pageStart={pageStart}
+                pageEnd={pageEnd}
+                visiblePage={visiblePage}
+                pageCount={pageCount}
+                pageSize={pageSize}
+                selectedIds={selectedIds}
+                allVisibleSelected={allVisibleSelected}
+                onToggleVisible={toggleVisibleSelection}
+                onToggleEntry={toggleEntrySelection}
+                onSelectEntry={setSelectedEntry}
+                onPageSizeChange={(size) => {
+                  setPageSize(size);
+                  setCurrentPage(1);
+                }}
+                onPageChange={setCurrentPage}
+              />
+            </Card>
+          </>
+        )}
       </section>
 
       <AuditDetailDrawer

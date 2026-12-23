@@ -4,6 +4,8 @@ import { LayoutDashboard, Key, LogOut, Menu, Settings, KeyRound, CreditCard } fr
 import { cn } from "@/lib/utils";
 import { useReturnFocus } from "@/hooks/useReturnFocus";
 import { useAuth } from "@/contexts/AuthContext";
+import { useConfirmDialog } from "@/components/ConfirmDialog";
+import { hasUnsavedChanges } from "@/lib/unsavedChanges";
 import { Button } from "@/components/ui/button";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 
@@ -20,6 +22,20 @@ export default function Sidebar() {
   const location = useLocation();
   const [mobileOpen, setMobileOpen] = useState(false);
   const returnFocus = useReturnFocus(mobileOpen);
+  const { confirm, dialog: logoutDialog } = useConfirmDialog();
+
+  // Logout is not a router navigation, so the pages' blocker never sees it.
+  const handleLogout = () => {
+    if (!hasUnsavedChanges()) return void logout();
+    setMobileOpen(false);
+    confirm({
+      title: "Discard unsaved changes?",
+      message: "Your changes on this page have not been saved. Logging out discards them.",
+      confirmLabel: "Discard and log out",
+      cancelLabel: "Stay on page",
+      onConfirm: () => void logout(),
+    });
+  };
 
   // The mobile drawer is a modal; close it when the viewport reaches the desktop
   // breakpoint so its overlay, scroll lock and aria-hidden cannot linger.
@@ -83,7 +99,7 @@ export default function Sidebar() {
         <Button
           variant="ghost"
           className="h-9 w-full justify-start gap-2.5 px-3 text-sm font-normal text-muted-foreground hover:bg-white/[0.04] hover:text-foreground"
-          onClick={() => void logout()}
+          onClick={handleLogout}
         >
           <LogOut className="size-4" />
           Logout
@@ -129,6 +145,7 @@ export default function Sidebar() {
       <aside className="fixed bottom-0 left-0 top-0 z-50 hidden w-60 flex-col border-r border-white/[0.06] bg-surface-1 lg:flex">
         {sidebarContent}
       </aside>
+      {logoutDialog}
     </>
   );
 }
