@@ -1,3 +1,4 @@
+import { gzipSync } from "node:zlib";
 import { SocketAddress } from "node:net";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 
@@ -341,7 +342,8 @@ describe("proxy response headers through real Fastify", () => {
         .mockResolvedValue(undefined);
       const payload = JSON.stringify({ success: status === 200, status });
       const fetchMock = vi.fn().mockResolvedValue(
-        new Response(payload, {
+        // On Bun the gateway decompresses upstream bodies itself; Node's `fetch` already has.
+        new Response(process.versions.bun ? gzipSync(payload) : payload, {
           status,
           headers: {
             "content-type": "application/json",

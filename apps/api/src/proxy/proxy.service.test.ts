@@ -1,4 +1,5 @@
 import { Writable } from "node:stream";
+import { gzipSync } from "node:zlib";
 import { Logger } from "@nestjs/common";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { RequestWithContext } from "../common/types";
@@ -109,6 +110,9 @@ function makeService(
     makeMetrics() as never,
   );
 }
+
+/** What `fetch` hands the gateway for a gzip body: compressed on Bun, already decoded on Node. */
+const gzipAsReceived = (body: string) => (process.versions.bun ? gzipSync(body) : body);
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -627,13 +631,13 @@ describe("ProxyService", () => {
     }
   });
 
-  it("drops content-encoding from streamed and buffered responses because fetch already decoded them", async () => {
+  it("drops content-encoding from streamed and buffered responses because the body is already decoded", async () => {
     for (const [status, init] of [
       [200, "streamed"],
       [404, "buffered"],
     ] as const) {
       const fetchMock = vi.fn().mockResolvedValue(
-        new Response('{"success":true}', {
+        new Response(gzipAsReceived('{"success":true}'), {
           status,
           headers: {
             "content-type": "application/json",
@@ -909,7 +913,7 @@ describe("ProxyService routing outcomes", () => {
     expect(headers).toMatchObject({
       "x-hybrid-firecrawl-backend": "cloud",
       "x-hybrid-firecrawl-fallback": "true",
-      "x-hybrid-firecrawl-fallback-reason": "connect ECONNREFUSED",
+      "x-hybrid-firecrawl-fallback-reason": "Gateway upstream request failed",
     });
     expect(entry).toMatchObject({ backend_used: "cloud", fallback_used: true });
   });
@@ -1340,6 +1344,127 @@ describe("ProxyService routing outcomes", () => {
       await run(cloudSettings(HYBRID_KEYS, "cloud-first"), credits);
 
       expect(credits.reserve).toHaveBeenCalledWith([CLOUD_KEY, FALLBACK_KEY], 1, expect.any(Set));
+    });
+  });
+
+  describe("upstream network failures", () => {
+    const UPSTREAM_URL = "https://self.test/v1/test";
+    const FAILED = "Gateway upstream request failed";
+
+    // The shape Bun's `fetch` rejects with: developer advice in the message, the URL in `path`.
+    const bunError = (code = "ECONNREFUSED") =>
+      Object.assign(new TypeError(`Unable to connect to ${UPSTREAM_URL}. Run with verbose: true`), {
+        code,
+        path: UPSTREAM_URL,
+      });
+    // Node's `fetch` puts the system code on the cause.
+    const nodeError = () =>
+      new TypeError("fetch failed", {
+        cause: Object.assign(new Error("connect ECONNREFUSED 10.0.0.1:3002"), {
+          code: "ECONNREFUSED",
+        }),
+      });
+    const sentBody = (reply: ReturnType<typeof makeReply>) =>
+      JSON.parse(String(reply.send.mock.calls[0][0])) as unknown;
+
+    it.each([
+      ["a Bun connection failure", () => bunError(), FAILED, "ECONNREFUSED"],
+      ["a Node connection failure", () => nodeError(), FAILED, "ECONNREFUSED"],
+      [
+        "a timeout",
+        () => new DOMException("The operation was aborted.", "AbortError"),
+        "Gateway upstream timeout",
+        "TIMEOUT",
+      ],
+      [
+        "a failure whose code is not an identifier",
+        () => bunError(UPSTREAM_URL),
+        FAILED,
+        "TypeError",
+      ],
+    ])("answers %s with fixed text and audits only its code", async (_label, error, text, code) => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(error()));
+
+      const { reply, headers, entry } = await run(settingsWith({}, "self-hosted-only"));
+
+      expect(reply.code).toHaveBeenCalledWith(502);
+      expect(sentBody(reply)).toEqual({ success: false, error: text });
+      expect(headers["x-hybrid-firecrawl-fallback-reason"]).toBe("");
+      expect(entry.fallback_reason).toBe(`${text} (${code})`);
+    });
+
+    it("uses the fixed text when a Cloud call fails", async () => {
+      vi.stubGlobal("fetch", vi.fn().mockRejectedValue(bunError("ECONNRESET")));
+
+      const { reply, entry } = await run(
+        cloudSettings(KEYS, "cloud-only"),
+        creditsReserving(KEYS[0]),
+      );
+
+      expect(sentBody(reply)).toEqual({ success: false, error: FAILED });
+      expect(entry.fallback_reason).toBe(`${FAILED} (ECONNRESET)`);
+    });
+
+    it("keeps the code out of the fallback header and in the audit reason", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockRejectedValueOnce(bunError())
+          .mockResolvedValueOnce(new Response("ok", { status: 200 })),
+      );
+
+      const { headers, entry } = await run(
+        cloudSettings(KEYS, "self-hosted-first"),
+        creditsReserving(KEYS[0]),
+      );
+
+      expect(headers["x-hybrid-firecrawl-fallback-reason"]).toBe(FAILED);
+      expect(entry.fallback_reason).toBe(`${FAILED} (ECONNREFUSED)`);
+    });
+
+    it("does the same when a hybrid fallback key takes over", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockRejectedValueOnce(bunError())
+          .mockResolvedValueOnce(new Response("ok", { status: 200 })),
+      );
+
+      // No credit left on the cloud-role key, so only the hybrid reserve can still answer.
+      const credits = makeCredits();
+      credits.reserve
+        .mockResolvedValueOnce(null)
+        .mockResolvedValueOnce({ key: KEYS[1], keyId: "opaque-2", amount: 1, source: "local" });
+
+      const { headers, entry } = await run(
+        cloudSettings([KEYS[0], { key: KEYS[1], role: "fallback" }], "hybrid"),
+        credits,
+      );
+
+      expect(headers["x-hybrid-firecrawl-fallback-reason"]).toBe(
+        `${FAILED}; using fallback API key`,
+      );
+      expect(entry.fallback_reason).toBe(`${FAILED}; using fallback API key (ECONNREFUSED)`);
+    });
+
+    it("drops the self-hosted code once a later Cloud key replaces the reason", async () => {
+      vi.stubGlobal(
+        "fetch",
+        vi
+          .fn()
+          .mockRejectedValueOnce(bunError())
+          .mockResolvedValueOnce(new Response("limit", { status: 429 }))
+          .mockResolvedValueOnce(new Response("ok", { status: 200 })),
+      );
+
+      const { entry } = await run(
+        cloudSettings(KEYS, "self-hosted-first"),
+        creditsReserving(...KEYS),
+      );
+
+      expect(entry.fallback_reason).toBe("primary cloud key failed with 429, next key succeeded");
     });
   });
 

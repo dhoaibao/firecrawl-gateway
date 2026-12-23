@@ -46,6 +46,7 @@ import {
   cacheLookupFor,
   type CachedResponse,
 } from "./response-cache";
+import { fetchUpstream } from "./upstream-body";
 import {
   CreditRoutingService,
   estimateCreditCost,
@@ -74,6 +75,7 @@ const PROXY_SETTING_KEYS = [
 const RETRYABLE_CLOUD_STATUS = new Set([401, 402, 403, 429]);
 const CLOUD_CAPACITY_STATUS = new Set([402, 429]);
 const MAX_ERROR_BODY_BYTES = 64 * 1024;
+const ERROR_CODE = /^[A-Za-z0-9_]{1,64}$/;
 const STALE_BODY_HEADERS = new Set([
   "content-type",
   "etag",
@@ -87,6 +89,20 @@ const STALE_BODY_HEADERS = new Set([
 ]);
 
 type InternalProxyResult = ProxyResult & { bodyTruncated?: boolean };
+
+/** Bun puts the system code on the error, Node on its cause. */
+function upstreamErrorCode(error: unknown): string {
+  const { name, code, cause } = error as {
+    name?: unknown;
+    code?: unknown;
+    cause?: { code?: unknown };
+  };
+  if (name === "AbortError") return "TIMEOUT";
+  const found = [code, cause?.code, name].find(
+    (value) => typeof value === "string" && ERROR_CODE.test(value),
+  );
+  return (found as string | undefined) ?? "UNKNOWN";
+}
 
 async function readBoundedErrorBody(
   body: ReadableStream<Uint8Array> | null,
@@ -196,8 +212,24 @@ interface Outcome {
   result: ProxyResult;
   fallbackUsed: boolean;
   fallbackReason: string;
+  /** Code of the upstream failure that `fallbackReason` names; audit log only. */
+  fallbackCode?: string;
   /** Set when the response was served from the gateway's response cache. */
   cacheHit?: boolean;
+}
+
+/** The routing reason plus upstream failure codes, which clients are not sent. */
+function auditReason(outcome: Outcome, needsCloudReason: string): string {
+  const { result, fallbackReason, fallbackCode } = outcome;
+  const routing = fallbackReason || needsCloudReason;
+  return [
+    fallbackCode ? `${routing} (${fallbackCode})` : routing,
+    result.kind === "network-error" && result.errorCode
+      ? `${result.errorMessage} (${result.errorCode})`
+      : "",
+  ]
+    .filter(Boolean)
+    .join("; ");
 }
 
 // The raw path is forwarded upstream byte for byte, but Fastify's `/v1/*` match and the
@@ -229,7 +261,7 @@ function circuitOpenResult(): ProxyResult {
   return {
     kind: "network-error",
     backend: "self-hosted",
-    error: new Error(message),
+    errorMessage: message,
     body: Buffer.from(JSON.stringify({ success: false, error: message })),
     durationMs: 0,
   };
@@ -628,8 +660,9 @@ export class ProxyService {
         outcome.fallbackUsed = true;
         outcome.fallbackReason =
           result.kind === "network-error"
-            ? result.error?.message || "self-hosted network error"
+            ? result.errorMessage || "self-hosted network error"
             : `self-hosted returned ${result.response?.status}`;
+        outcome.fallbackCode = result.errorCode;
       }
     }
     return outcome;
@@ -665,6 +698,7 @@ export class ProxyService {
       if (status !== undefined && !RETRYABLE_CLOUD_STATUS.has(status)) {
         outcome.fallbackUsed = true;
         outcome.fallbackReason = `primary cloud key failed with ${firstStatus}, next key succeeded`;
+        outcome.fallbackCode = undefined;
         break;
       }
     }
@@ -689,6 +723,7 @@ export class ProxyService {
       return;
     outcome.fallbackUsed = true;
     outcome.fallbackReason = `all ${plan.cloudApiKeys.length} cloud API key(s) are unavailable (${result.response.status}); falling back to self-hosted`;
+    outcome.fallbackCode = undefined;
     outcome.result = await this.proxySelfHosted(ctx, plan);
   }
 
@@ -728,9 +763,10 @@ export class ProxyService {
       ? `all cloud API key(s) are unavailable (${result.response?.status}); using fallback API key`
       : `${
           result.kind === "network-error"
-            ? result.error?.message || "self-hosted network error"
+            ? result.errorMessage || "self-hosted network error"
             : `self-hosted returned ${result.response?.status}`
         }; using fallback API key`;
+    outcome.fallbackCode = cloudOutOfQuota ? undefined : result.errorCode;
     return true;
   }
 
@@ -755,7 +791,7 @@ export class ProxyService {
       outcome.cacheHit ? "cache" : result.backend,
       status,
       fallbackUsed,
-      fallbackReason || plan.needsCloud.reason || "",
+      auditReason(outcome, plan.needsCloud.reason),
       plan.upstreamAttempted,
     ).catch(() => undefined);
     try {
@@ -931,7 +967,7 @@ export class ProxyService {
     const started = Date.now();
     let streaming = false;
     try {
-      const response = await fetch(targetUrl, {
+      const { response, body } = await fetchUpstream(targetUrl, {
         method: request.method,
         headers: this.sanitizeHeaders(request.headers, backend, apiKey),
         body:
@@ -941,18 +977,18 @@ export class ProxyService {
         redirect: "manual",
         signal: controller.signal,
       });
-      if ((response.ok || response.status < 400) && response.body) {
+      if ((response.ok || response.status < 400) && body) {
         streaming = true;
         return {
           kind: "response",
           backend,
           response,
-          stream: response.body,
+          stream: body,
           cleanup: () => clearTimeout(timeout),
           durationMs: Date.now() - started,
         };
       }
-      const { buffer, truncated } = await readBoundedErrorBody(response.body);
+      const { buffer, truncated } = await readBoundedErrorBody(body);
       return {
         kind: "response",
         backend,
@@ -962,19 +998,16 @@ export class ProxyService {
         durationMs: Date.now() - started,
       };
     } catch (error) {
+      const errorMessage =
+        (error as Error).name === "AbortError"
+          ? "Gateway upstream timeout"
+          : "Gateway upstream request failed";
       return {
         kind: "network-error",
         backend,
-        error: error as Error,
-        body: Buffer.from(
-          JSON.stringify({
-            success: false,
-            error:
-              (error as Error).name === "AbortError"
-                ? "Gateway upstream timeout"
-                : (error as Error).message,
-          }),
-        ),
+        errorMessage,
+        errorCode: upstreamErrorCode(error),
+        body: Buffer.from(JSON.stringify({ success: false, error: errorMessage })),
         durationMs: Date.now() - started,
       };
     } finally {
@@ -1024,7 +1057,7 @@ export class ProxyService {
     );
     result.response?.headers.forEach((value, key) => {
       const lower = key.toLowerCase();
-      // fetch has already decoded the body, buffered or streamed, so the upstream
+      // The body is already decoded here, buffered or streamed, so the upstream
       // content-encoding (and content-length via hopByHopHeaders) would mislabel
       // or misframe the bytes sent to the client.
       if (hopByHopHeaders.has(lower) || extraHopByHop.has(lower) || lower === "content-encoding")
@@ -1065,7 +1098,16 @@ export class ProxyService {
       try {
         await new Promise<void>((resolve, reject) =>
           source
-            .once("error", reject)
+            .once("error", (error) => {
+              // The status line is already out, so only dropping the connection can say that the
+              // body is incomplete. Rejecting would also make Fastify log the upstream URL.
+              this.logger.warn(
+                `Upstream ${result.backend} response broke after it started ` +
+                  `(${upstreamErrorCode(error)})`,
+              );
+              reply.raw.destroy();
+              resolve();
+            })
             .once("end", resolve)
             .pipe(reply.raw)
             .once("close", resolve)

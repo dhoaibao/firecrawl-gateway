@@ -35,7 +35,10 @@ export interface ProxyResult {
   kind: "response" | "network-error";
   backend: Backend;
   response?: Response;
-  error?: Error;
+  /** Fixed client-facing text of a network error; runtime messages can carry the upstream URL. */
+  errorMessage?: string;
+  /** Short failure code of a network error, for the audit log and server logs only. */
+  errorCode?: string;
   body?: Buffer;
   stream?: ReadableStream<Uint8Array>;
   cleanup?: () => void;
