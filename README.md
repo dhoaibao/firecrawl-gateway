@@ -17,7 +17,7 @@ The Bun-workspace Turborepo contains two independently deployable apps:
 
 ![Firecrawl Gateway architecture](assets/gateway-architecture.png)
 
-The gateway calls the self-hosted Firecrawl (this repository's Docker Compose stack) directly at `FIRECRAWL_SELF_HOSTED_URL`, which defaults to `http://127.0.0.1:3002`; it is not an admin setting. If that backend requires a Bearer token, set the optional `FIRECRAWL_SELF_HOSTED_TOKEN` (at least 16 printable ASCII characters without whitespace): the gateway sends it to the self-hosted backend only, in place of the client's `Authorization` header. Cloud API keys are encrypted in PostgreSQL. PostgreSQL is also the source for global settings, API keys, audit logs, and shared rate-limit state; the repository does not add a file-based audit store.
+The gateway calls the self-hosted Firecrawl (this repository's Docker Compose stack) directly at `FIRECRAWL_SELF_HOSTED_URL`, which defaults to `http://127.0.0.1:3002`; it is not an admin setting. If that backend requires a Bearer token, set the optional `FIRECRAWL_SELF_HOSTED_TOKEN` (at least 16 printable ASCII characters without whitespace): the gateway sends it to the self-hosted backend only, in place of the client's `Authorization` header. [`deploy/firecrawl-local`](deploy/firecrawl-local/docker-compose.yml) is a one-container alternative on trial, set up as described in [`SELF_HOST.md`](SELF_HOST.md). Cloud API keys are encrypted in PostgreSQL. PostgreSQL is also the source for global settings, API keys, audit logs, and shared rate-limit state; the repository does not add a file-based audit store.
 
 ## Routing and operational boundaries
 

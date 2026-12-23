@@ -1,0 +1,58 @@
+# Firecrawl Local: one container that serves the Firecrawl v2 API (scrape, crawl, map), in
+# place of the five services of deploy/firecrawl. It runs beside that stack on its own network
+# and port. Setup, limits and switching the gateway over: ../../SELF_HOST.md.
+#
+# Usage (from this directory):
+#   cp .env.example .env   # set FIRECRAWL_LOCAL_TOKEN
+#   docker compose up -d --build --wait
+
+name: firecrawl-local
+
+services:
+  firecrawl-local:
+    build: .
+    # Overridden by smoke-test.sh, so that a test build never retags the running image.
+    image: ${FIRECRAWL_LOCAL_IMAGE:-firecrawl-local:0.1.1}
+    restart: unless-stopped
+    # The health check stops the container through PID 1, which needs an init process.
+    init: true
+    command: ["serve", "--host", "0.0.0.0", "--port", "3002", "--allowed-host", "firecrawl-local"]
+    environment:
+      FIRECRAWL_LOCAL_TOKEN: ${FIRECRAWL_LOCAL_TOKEN:?set FIRECRAWL_LOCAL_TOKEN in .env}
+      # "off" keeps every request on this machine. The default would send search queries and
+      # the URLs of pages that block this machine to Firecrawl Cloud.
+      FIRECRAWL_CLOUD: "off"
+      FIRECRAWL_LOCAL_BROWSER: ${FIRECRAWL_LOCAL_BROWSER:-auto}
+      HEALTH_PROBE_URL: ${HEALTH_PROBE_URL:-https://quotes.toscrape.com/js/}
+      HEALTH_PROBE_INTERVAL_SECONDS: ${HEALTH_PROBE_INTERVAL_SECONDS:-300}
+      HEALTH_RESTART_AFTER_FAILURES: ${HEALTH_RESTART_AFTER_FAILURES:-0}
+      HEALTH_PROBE_TIMEOUT_SECONDS: ${HEALTH_PROBE_TIMEOUT_SECONDS:-30}
+    ports:
+      - "127.0.0.1:${FIRECRAWL_LOCAL_PORT:-3012}:3002"
+    # Chrome sandboxes itself with user namespaces; seccomp_profile.json allows the calls that
+    # needs, so no capability and no --no-sandbox is required.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=seccomp_profile.json
+    mem_limit: ${FIRECRAWL_LOCAL_MEM_LIMIT:-1536m}
+    memswap_limit: ${FIRECRAWL_LOCAL_MEM_LIMIT:-1536m}
+    cpus: ${FIRECRAWL_LOCAL_CPUS:-2.0}
+    pids_limit: 512
+    shm_size: 512m
+    # Health check state; emptied by every restart.
+    tmpfs:
+      - /run/health:size=1m,mode=0700,uid=10001,gid=10001
+    healthcheck:
+      test: ["CMD", "healthcheck"]
+      interval: ${HEALTH_INTERVAL:-30s}
+      timeout: 60s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+        compress: "true"

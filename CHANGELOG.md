@@ -6,6 +6,7 @@ All notable repository changes are documented here. This file follows the struct
 
 ### Added
 
+- `deploy/firecrawl-local/`: a one-container Firecrawl Local 0.1.1 stack on trial, with Cloud off, a required token, Chrome's sandbox, a health check that renders a real page, optional restart, and a smoke test. CI validates its Compose file.
 - Optional `FIRECRAWL_SELF_HOSTED_TOKEN`: the gateway sends it as a Bearer token to the self-hosted backend only, in place of the client's `Authorization` header. Unset or blank keeps the previous headers; a value shorter than 16 printable ASCII characters or containing whitespace stops startup.
 - Contributor, security, conduct, support, issue-reporting, and pull-request guidance.
 - A release checklist covering versioning, tags, GitHub releases, deployment verification, and migration boundaries.

@@ -17,7 +17,7 @@ bun run db:migrate
 bun run dev
 ```
 
-To use the self-hosted backend, start it with `cd deploy/firecrawl && cp .env.example .env && docker compose up -d`. The gateway reaches it at `http://127.0.0.1:3002` by default (`FIRECRAWL_SELF_HOSTED_URL`), with no admin configuration.
+To use the self-hosted backend, start it with `cd deploy/firecrawl && cp .env.example .env && docker compose up -d`. The gateway reaches it at `http://127.0.0.1:3002` by default (`FIRECRAWL_SELF_HOSTED_URL`), with no admin configuration. For a lighter, one-container backend that is still on trial, see **Firecrawl Local** in [`SELF_HOST.md`](SELF_HOST.md).
 
 Run the admin independently with `cd apps/admin && bun run dev`, using `VITE_API_BASE_URL=http://localhost:8080`.
 

@@ -36,6 +36,53 @@ A self-hosted backend or proxy that requires a Bearer token can be given one wit
 - Persistence: like upstream, no volumes are defined, so queued jobs are lost when containers are recreated.
 - Versions: `FIRECRAWL_VERSION` pins the API image (the config keys above were checked against source at v2.11.162 and v2.11.473, not 2.11.489); `playwright-service` and `nuq-postgres` default to `latest` because their release tags were not verified. Upstream warns that compose contract and image release should match, so re-check the upstream compose file when bumping the version.
 
+## Firecrawl Local (one container, on trial)
+
+`deploy/firecrawl-local/` runs [Firecrawl Local](https://docs.firecrawl.dev/quickstarts/firecrawl-local) 0.1.1 (pre-1.0, AGPL-3.0) as one container, as a lighter alternative to the stack above for scrape-heavy use. It has no published image, so Compose builds it from crates.io (the Rust build takes about 8 minutes) with Debian's Chromium. Nothing deploys it for you.
+
+```bash
+cd deploy/firecrawl-local
+cp .env.example .env        # set FIRECRAWL_LOCAL_TOKEN (openssl rand -hex 32)
+docker compose up -d --build --wait
+curl -X POST http://127.0.0.1:3012/v2/scrape -H "Authorization: Bearer $TOKEN" \
+  -H 'Content-Type: application/json' -d '{"url":"https://example.com","formats":["markdown"]}'
+./smoke-test.sh             # separate project and port; removes what it starts
+```
+
+`$TOKEN` is the value you put in `.env`. Every request needs it, `/health` included. `FIRECRAWL_CLOUD` is fixed to `off`, so nothing is sent to Firecrawl Cloud. Chrome keeps its sandbox: the container drops every capability, and `seccomp_profile.json` is Playwright's profile plus `chroot`, without which Chrome does not start, and minus `io_uring`. Chromium comes from Debian, and an ordinary build reuses the cached layer: run `docker compose build --pull --no-cache && docker compose up -d --wait` to pick up its security fixes.
+
+**Limits**
+
+- Only the v2 API: `/v1` answers 404. The `markdown`, `html`, `rawHtml`, and `links` formats and JavaScript rendering were tested here; screenshots, PDFs, crawl, map, and batch scrape were not.
+- From Local's source, not tested here: `proxy`, `actions`, `mobile`, `location`, `maxAge`, `skipTlsVerification`, and `parsers` are accepted and ignored; `json` and `summary` are skipped with a `warning` while the response still says `success: true`; `PROXY_SERVER` is not read and Chrome connects directly.
+- `/v2/search` answers 501. In `self-hosted-first` and `hybrid` with a Cloud key the gateway then uses Cloud, unless sensitive headers or private URLs block fallback; `self-hosted-only` clients get the 501; `cloud-first` asks Cloud first anyway.
+- When Chrome fails on a page that did not force rendering, the response can be `success: true` with little or no markdown and a `data.warning`. The gateway does not fall back on that. When rendering was forced (`waitFor`), Local answers 502, and repeated 502s open the gateway's circuit breaker.
+- Private addresses: in a test here, Local refused a private target URL and a redirect to one, and a rendered page could not reach one through images, frames, `fetch`, or JavaScript navigation. DNS rebinding and WebSockets were not tested.
+- Upstream reports that are still to be ruled out here: the server stops answering under steady load ([#6250](https://github.com/firecrawl/firecrawl/issues/6250)), and rendering fails after the Chrome connection drops ([#6389](https://github.com/firecrawl/firecrawl/issues/6389)).
+- Memory on a test host: about 10 MiB idle before Chrome starts, about 210 MiB after use, and 311 MiB at peak for 60 small JavaScript pages, six at a time. Real pages need more. The 1536 MB limit is a starting point.
+
+**Health check and restart.** Every 30 seconds the container checks `/health`, and every `HEALTH_PROBE_INTERVAL_SECONDS` (300) it renders `HEALTH_PROBE_URL` and requires markdown without a warning; a failed render is retried on the next run. The default probe page is a third-party scraping sandbox, so set one you control. If the probe page itself cannot be reached, the render is skipped and nothing is counted. By default an unhealthy container is only reported (`docker compose ps`). Set `HEALTH_RESTART_AFTER_FAILURES=3`, for example, before it serves real traffic: after that many failures in a row the container stops and Compose starts it again, which drops crawl and batch jobs still in memory. The reason is logged as `healthcheck: ...; restarting`.
+
+**Compare before switching.** Both stacks can run side by side (ports 3002 and 3012), but memory is then the sum of the two: on a 4 GB host the old stack alone is tight, so compare on a larger machine or watch for OOM kills. Send the same real URLs to both and compare success, status, markdown length, link count, and latency, and memory with `docker stats`. Then hold at least 60 minutes of steady load at your real concurrency and count hangs, empty successes, and restarts (`docker inspect -f '{{.RestartCount}}'`). Accept Local only if it has no hangs, empty successes, or OOM kills, no important page is worse, and it uses clearly less memory.
+
+**Switch the gateway.** Let running crawl and batch jobs finish first: job IDs do not carry over. For the Docker deployment, copy `deploy/firecrawl-local/` to the server and start it there, then change three values in the gateway's `.env`:
+
+| Gateway `.env`                | Firecrawl Local                      | Back to the old stack |
+| ----------------------------- | ------------------------------------ | --------------------- |
+| `FIRECRAWL_SELF_HOSTED_URL`   | `http://firecrawl-local:3002`        | `http://api:3002`     |
+| `FIRECRAWL_NETWORK`           | `firecrawl-local_default`            | `firecrawl_backend`   |
+| `FIRECRAWL_SELF_HOSTED_TOKEN` | the value of `FIRECRAWL_LOCAL_TOKEN` | remove                |
+
+Run `docker compose up -d --wait gateway` in the gateway folder; the gateway restarts. Put the same values in the `ENV_FILE` secret, or the next deploy overwrites them. A locally run gateway uses `http://127.0.0.1:3012` and the token.
+
+- To go back after the old stack was stopped or removed, start `deploy/firecrawl` first (and restore `FIRECRAWL_ENV_FILE`), then change the values: the gateway cannot start without the `firecrawl_backend` network.
+- A 401 with `x-hybrid-firecrawl-backend: self-hosted` means the two tokens differ; the gateway does not fall back on it.
+- Use a hex token: Compose can expand `$` or treat `#` as a comment in `.env` files (not tested).
+- Roll these values back before deploying a gateway image older than the token support, or Local refuses every request.
+- The memory saving starts once the old stack is stopped. While the `FIRECRAWL_ENV_FILE` secret is set, every deploy starts `deploy/firecrawl` again.
+
+Not tested: a side-by-side comparison, the long stability test, a switch on a server, and `FIRECRAWL_LOCAL_BROWSER=always`.
+
 ## Deploy with GitHub Container Registry (GHCR)
 
 Pushes to `main` run `.github/workflows/docker-publish.yml`: it builds the `api` and `web` images from the root `Dockerfile`, pushes them to `ghcr.io/<owner>/<repo>-api` and `-web` (tags `sha-<7 hex>` and `latest`), then deploys over SSH using `deploy/gateway/docker-compose.yml`. Images contain no secrets; configuration is written to the server's `.env` at deploy time.

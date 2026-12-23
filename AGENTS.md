@@ -4,7 +4,7 @@
 
 ## Repository Purpose
 
-This Bun-workspace Turborepo ships an independently deployable NestJS/Fastify gateway API and root-hosted React/Vite admin dashboard for Firecrawl and PostgreSQL. `deploy/gateway/docker-compose.yml` runs the gateway's own PostgreSQL (`postgres` service, `postgres_data` volume) and `deploy/firecrawl/docker-compose.yml` is the Docker Compose stack for the self-hosted Firecrawl backend (Firecrawl Cloud stays external).
+This Bun-workspace Turborepo ships an independently deployable NestJS/Fastify gateway API and root-hosted React/Vite admin dashboard for Firecrawl and PostgreSQL. `deploy/gateway/docker-compose.yml` runs the gateway's own PostgreSQL (`postgres` service, `postgres_data` volume) and `deploy/firecrawl/docker-compose.yml` is the Docker Compose stack for the self-hosted Firecrawl backend (Firecrawl Cloud stays external). `deploy/firecrawl-local/` is a one-container Firecrawl Local alternative on trial (`/v2` only, built from crates.io, not deployed by any workflow); `deploy/firecrawl-local/smoke-test.sh` builds and checks it, and CI only validates its Compose file.
 
 ## Project Operating Guide
 

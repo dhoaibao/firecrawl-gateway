@@ -69,3 +69,6 @@ jobs:
             docker compose -f deploy/gateway/docker-compose.yml config --quiet
           docker compose -f deploy/firecrawl/docker-compose.yml \
             --env-file deploy/firecrawl/.env.example config --quiet
+          FIRECRAWL_LOCAL_TOKEN=ci-placeholder-token \
+            docker compose -f deploy/firecrawl-local/docker-compose.yml \
+            --env-file deploy/firecrawl-local/.env.example config --quiet

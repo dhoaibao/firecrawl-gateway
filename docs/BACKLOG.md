@@ -13,11 +13,11 @@ To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
 
 ## Trial Firecrawl Local in place of the self-hosted stack
 
-Most requests are scrapes, and the `deploy/firecrawl` stack uses about 2.4 GB at idle. A hand-run spike of `firecrawl-local` 0.1.1 with `FIRECRAWL_CLOUD=off` peaked near 310 MB on 60 small JavaScript pages, six at a time. The gateway can already send it a token (`FIRECRAWL_SELF_HOSTED_TOKEN`).
+`deploy/firecrawl-local/` and the gateway token exist; **Firecrawl Local** in [`SELF_HOST.md`](../SELF_HOST.md) has the runbook.
 
-- [ ] Add `deploy/firecrawl-local/`: a pinned image, a token, Chrome's sandbox on (Playwright's seccomp profile needs `chroot` added), and a health check that scrapes a real JavaScript page and rejects empty or `warning` results. Auto-restart stays off by default.
-- [ ] Compare output and memory with the current stack, and run at least 60 minutes of steady load, before switching traffic.
-- [ ] Local serves only `/v2`, and `/v2/search` answers `501` with Cloud off; `self-hosted-first` and `hybrid` then fall back to Cloud.
+- [ ] Compare output and memory with the current stack, and run at least 60 minutes of steady load.
+- [ ] Before real traffic, set `HEALTH_RESTART_AFTER_FAILURES` and a probe page you control.
+- [ ] After switching, stop `deploy/firecrawl` and remove the `FIRECRAWL_ENV_FILE` secret, then decide whether to delete that stack.
 
 ## Upgrade the self-hosted Firecrawl stack
 

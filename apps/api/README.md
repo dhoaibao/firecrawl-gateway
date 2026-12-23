@@ -3,7 +3,7 @@
 NestJS application running on Fastify. It runs on Bun: in the production image, with `start` and `dev`, and in the tests. The app exposes the existing gateway routes without the former runtime:
 
 - `GET /health` and `GET /ready`
-- `/v1/*` and `/v2/*` proxy routes
+- `/v1/*` and `/v2/*` proxy routes; the self-hosted backend is `FIRECRAWL_SELF_HOSTED_URL`, with an optional `FIRECRAWL_SELF_HOSTED_TOKEN` for a backend that requires one (see [`SELF_HOST.md`](../../SELF_HOST.md))
 - `/admin/api/*` authentication and administration routes
 - `GET /api/cron/maintenance` authenticated with `Authorization: Bearer $CRON_SECRET`
 - `POST /admin/api/api-keys` and `PATCH /admin/api/api-keys/:id` accept optional `expires_at` (future ISO timestamp, or `null` to clear) and `rate_limit_per_minute` (integer 1 to 100000, or `null` to clear), and `monthly_quota` (integer 1 to 100000000, or `null` to clear). `PATCH` takes effect on the next request. `GET /admin/api/api-keys` adds `quota_used`, the requests counted this month for keys with a quota.
