@@ -21,17 +21,10 @@ To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
 - [ ] Before real traffic, set `HEALTH_RESTART_AFTER_FAILURES` and a public probe page you control.
 - [ ] After switching, stop `deploy/firecrawl` and remove the `FIRECRAWL_ENV_FILE` secret, then decide whether to delete that stack.
 
-## Finish the rolling gateway deploy (paused, unreviewed)
+## After the first rolling production deploys
 
-`deploy/gateway/deploy.sh` rolls the gateway when no migration is pending and otherwise stops first. **Nothing runs it yet**: `docker-publish.yml` is unchanged, so a push deploys as before. The new `include` in `web.nginx.conf` ships with the next `web` image and does nothing while its file is absent. `deploy/gateway/test-rollout.sh roll|broken|migrate|rollback|recover` tests the script on a disposable stack (port 18080, takes several minutes).
-
-Tested: five rolls in a row lost no request while the gateway was replaced, then `web` was away for about 10.3 s each time. The likely cause is that `maintenance` ignores SIGTERM and Compose waits its 10 s before starting the new `web`.
-
-- [ ] Run all five scenarios. The `maintenance` stop added for the 10 s gap was never tested, and `broken`, `migrate`, `rollback` and `recover` have only run against the old stop-first commands.
-- [ ] In `docker-publish.yml`, upload `deploy.sh` beside the compose file and run it over `ssh -n` after `compose pull`, in place of the stop, migrate and up commands. The first deploy still stops first.
-- [ ] Document it in `SELF_HOST.md`, `RELEASING.md`, `README.md`, `SECURITY.md`, `AGENTS.md`, and `CHANGELOG.md`: when a deploy rolls, the `web` gap (up to 10 s while long requests are in flight), and that migrations still stop the gateway.
-- [ ] Get an independent review before the workflow uses the script, then watch the first two real deploys.
-- [ ] Afterwards, add the downtime and migration notes to the GHCR deployment guide in Notion.
+- [ ] Watch the first two deploys that run `deploy.sh`. The job log says `deploy: rolling the gateway` or `deploy: stopping first:` with the reason. Production has run a `web` image that can switch gateways since `49b51e7`, so expect a roll unless a migration is pending. A deploy that follows a rollback to an older image stops first.
+- [ ] Then add the downtime and migration notes from [`SELF_HOST.md`](../SELF_HOST.md) to the GHCR deployment guide in Notion.
 
 ## Upgrade the self-hosted Firecrawl stack
 

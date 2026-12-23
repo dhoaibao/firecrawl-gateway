@@ -60,6 +60,9 @@ jobs:
       - name: Build
         run: bun run build
 
+      - name: Check deploy scripts
+        run: shellcheck deploy/gateway/deploy.sh deploy/gateway/test-rollout.sh
+
       # Catches a broken Compose file on the pull request instead of during the deploy.
       # Placeholders stand in for the values the server provides; nothing is started.
       - name: Validate Compose files

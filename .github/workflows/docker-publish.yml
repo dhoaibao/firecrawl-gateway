@@ -189,7 +189,8 @@ jobs:
           scp deploy/firecrawl/docker-compose.yml "deploy:$fc_path/docker-compose.yml"
           printf '%s\n' "$FIRECRAWL_ENV_FILE" | ssh deploy "umask 077; cat > '$fc_path/.env.new' && mv -f '$fc_path/.env.new' '$fc_path/.env'"
           ssh deploy bash -s -- "$fc_path" <<'REMOTE'
-          # Same stdin caveat as the gateway step: docker commands read /dev/null.
+          # The script arrives on stdin, so every docker command must read /dev/null instead;
+          # otherwise it could swallow the rest of the script and the job would still exit 0.
           set -euo pipefail
           cd "$1"
           if ! docker compose up -d --remove-orphans --wait --wait-timeout 180 </dev/null; then
@@ -207,21 +208,30 @@ jobs:
             fi
           done
 
-      - name: Upload compose file and .env
+      - name: Upload compose file, deploy script and .env
         if: steps.fresh.outputs.stale != 'true'
         env:
           ENV_FILE: ${{ secrets.ENV_FILE }}
         run: |
           set -euo pipefail
           ssh deploy "mkdir -p '$DEPLOY_PATH'"
+          # A deploy that lost its connection reads these files until it finishes, so wait for
+          # its lock (see deploy.sh) before replacing them.
+          if ! ssh -n deploy "flock -w 600 '$DEPLOY_PATH' true"; then
+            echo "::error::an earlier deploy is still running on the server"
+            exit 1
+          fi
           scp deploy/gateway/docker-compose.yml "deploy:$DEPLOY_PATH/docker-compose.yml"
+          # Renamed into place, because bash reads a script while it runs it.
+          scp deploy/gateway/deploy.sh "deploy:$DEPLOY_PATH/deploy.sh.new"
+          ssh -n deploy "mv -f '$DEPLOY_PATH/deploy.sh.new' '$DEPLOY_PATH/deploy.sh'"
           {
             printf '%s\n' "$ENV_FILE"
             printf 'IMAGE_PREFIX=%s\n' "$IMAGE_PREFIX"
             printf 'IMAGE_TAG=%s\n' "$IMAGE_TAG"
           } | ssh deploy "umask 077; cat > '$DEPLOY_PATH/.env.new' && mv -f '$DEPLOY_PATH/.env.new' '$DEPLOY_PATH/.env'"
 
-      - name: Pull, migrate, and restart
+      - name: Pull and deploy
         if: steps.fresh.outputs.stale != 'true'
         env:
           GHCR_USER: ${{ github.actor }}
@@ -229,29 +239,11 @@ jobs:
         run: |
           set -euo pipefail
           printf '%s' "$GHCR_TOKEN" | ssh deploy "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
-          ssh deploy bash -s -- "$DEPLOY_PATH" <<'REMOTE'
-          # The script arrives on stdin, so every docker command must read /dev/null instead;
-          # otherwise `compose run` swallows the rest of the script and the job still exits 0.
-          set -euo pipefail
-          cd "$1"
-          docker compose pull </dev/null
-          # The compose file runs `bun`, which images older than sha-81186f6 do not have. Fail
-          # here, while the running stack is still up, instead of after it has been stopped.
-          docker compose --profile tools run --rm -T --no-deps migrate bun --version </dev/null
-          # Quiesce every database user before migrating (RELEASING.md: stop the API
-          # first). This is a short outage on each deploy. If migrate fails the
-          # services stay stopped; fix forward or redeploy an earlier tag.
-          docker compose stop maintenance web gateway </dev/null
-          docker compose --profile tools run --rm -T migrate </dev/null
-          if ! docker compose up -d --remove-orphans --wait --wait-timeout 120 </dev/null; then
-            docker compose ps </dev/null
-            docker compose logs --tail 50 gateway web </dev/null
-            exit 1
-          fi
-          docker compose ps </dev/null
-          docker image prune -f </dev/null
-          docker logout ghcr.io </dev/null
-          REMOTE
+          ssh -n deploy "cd '$DEPLOY_PATH' && docker compose pull"
+          # Rolls the gateway, or stops it first when a migration is pending. If the connection
+          # drops, this step fails but the deploy finishes on the server.
+          ssh -n deploy "bash '$DEPLOY_PATH/deploy.sh'"
+          ssh -n deploy "docker image prune -f && docker logout ghcr.io"
 
       - name: Verify services are running
         if: steps.fresh.outputs.stale != 'true'

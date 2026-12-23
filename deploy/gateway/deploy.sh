@@ -3,13 +3,30 @@
 # .github/workflows/docker-publish.yml uploads this script and runs it after `compose pull`.
 #
 # It rolls the gateway when it safely can: a second gateway starts, and once it is ready `web`
-# is pointed at it before the old one is stopped, so no request is lost. With a pending
-# migration, or anything it cannot read, it stops first instead, which is a short outage.
-# Either way `web` and `maintenance` are then replaced.
+# is pointed at it before the old one is stopped, so replacing the gateway loses no request.
+# With a pending migration, or anything it cannot read, it stops first instead, which is a
+# short outage. Either way `web` and `maintenance` are then replaced: `web` is away for under a
+# second, or for up to 10 s while it still has requests, and longer ones are then cut.
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# Never read stdin: over `ssh bash -s` a docker command would swallow the rest of the script.
+# One deploy at a time: one that lost its SSH connection may still be running.
+exec 9<.
+if ! flock -n 9; then
+  echo "deploy: waiting for another deploy to finish"
+  flock -w 600 9 || {
+    echo "deploy: another deploy is still running"
+    exit 1
+  }
+fi
+# With `-p`, tee outlives a closed SSH connection, so the deploy finishes instead of dying at
+# its next message, possibly with the stack stopped.
+exec > >(
+  umask 077
+  exec tee -p last-deploy.log 9<&-
+) 2>&1
+
+# Never read stdin: piped into `bash -s`, a docker command would swallow the rest of the script.
 compose() { docker compose "$@" </dev/null; }
 
 state_of() { docker inspect -f '{{.State.Health.Status}} {{.RestartCount}}' "$1"; }
@@ -83,12 +100,16 @@ undo_roll() {
 }
 
 roll() {
-  local container new deadline state
+  local container ids new deadline state
   # A stopped leftover would be started again by `--scale`, with its old image.
   for container in $(compose ps -a -q --status exited --status created --status dead gateway); do
     docker rm "$container" >/dev/null
   done
-  mapfile -t old < <(compose ps -a -q gateway)
+  # Everything not in this list counts as new and is removed when the roll fails, so it must
+  # hold the gateway that is serving.
+  ids=$(compose ps -a -q gateway)
+  [[ $ids == *"$current"* ]] || exit 1
+  mapfile -t old <<<"$ids"
 
   # Name the current gateway first: once a second one exists, `gateway` resolves to both.
   route_to "$(name_of "$current")"

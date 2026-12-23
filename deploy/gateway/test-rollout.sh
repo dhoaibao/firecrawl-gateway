@@ -1,16 +1,30 @@
 #!/usr/bin/env bash
 # Tests deploy.sh against a disposable copy of the gateway stack: its own project name,
-# subnet, network, port 18080 and image tags, with a mock in place of Firecrawl. It builds the
-# images from this checkout and removes everything it started. Needs Docker, Bun and curl.
+# subnet, network, port (18080-18085) and image tags, with a mock in place of Firecrawl. It
+# builds the images from this checkout and removes everything it started. Different scenarios
+# can run at the same time. Needs Docker, Bun and curl.
 #
-# Usage: test-rollout.sh roll|broken|migrate|rollback|recover
+# Usage: test-rollout.sh roll|broken|migrate|rollback|recover|drop
 set -euo pipefail
 
-scenario=${1:?usage: test-rollout.sh roll|broken|migrate|rollback|recover}
+scenario=${1:?usage: test-rollout.sh roll|broken|migrate|rollback|recover|drop}
 src=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$src/../.." && pwd)
+case $scenario in
+roll) slot=0 ;;
+broken) slot=1 ;;
+migrate) slot=2 ;;
+rollback) slot=3 ;;
+recover) slot=4 ;;
+drop) slot=5 ;;
+*)
+  echo "unknown scenario: $scenario" >&2
+  exit 2
+  ;;
+esac
+prefix=fc-rollout-test-$scenario
+port=$((18080 + slot))
 work=$(mktemp -d)
-prefix=fc-rollout-test
 network=$prefix-firecrawl
 load_pid=
 
@@ -42,14 +56,16 @@ die() {
 }
 pass() { echo "ok: $*"; }
 
+# Renamed into place, as the workflow does, because another deploy may be reading it.
+# The subnet is from the range reserved for testing: Docker hands out 172.17-172.31 by itself.
 write_env() { # tag
-  cat >"$work/test.env" <<EOF
+  cat >"$work/test.env.new" <<EOF
 IMAGE_PREFIX=$prefix
 IMAGE_TAG=$1
 POSTGRES_PASSWORD=rollout-test
-GATEWAY_PROXY_SUBNET=172.30.251.0/28
-GATEWAY_WEB_IP=172.30.251.10
-WEB_PORT=18080
+GATEWAY_PROXY_SUBNET=198.18.251.$((slot * 16))/28
+GATEWAY_WEB_IP=198.18.251.$((slot * 16 + 10))
+WEB_PORT=$port
 FIRECRAWL_NETWORK=$network
 FIRECRAWL_SELF_HOSTED_URL=http://mock:3002
 FIRECRAWL_CLOUD_BASE_URL=http://mock:3002
@@ -58,6 +74,7 @@ AUTH_ENABLED=false
 FIRECRAWL_KEYS_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 CRON_SECRET=rollout-test
 EOF
+  mv "$work/test.env.new" "$work/test.env"
 }
 
 # One build of each image; the variants are small layers on top.
@@ -89,10 +106,12 @@ setup() {
   sed 's/env_file: \.env$/env_file: test.env/' "$src/docker-compose.yml" >"$work/docker-compose.yml"
   grep -q 'env_file: \.env$' "$work/docker-compose.yml" && die "the compose copy still reads .env"
   cp "$src/deploy.sh" "$work/deploy.sh"
+  sed "s/^const PORT = 18080;$/const PORT = $port;/" "$src/test-rollout.mjs" >"$work/test-rollout.mjs"
+  grep -q "^const PORT = $port;" "$work/test-rollout.mjs" || die "the load test does not use port $port"
   docker network create "$network" >/dev/null
   build_images
   docker run -d --name "$prefix-mock" --network "$network" --network-alias mock \
-    -v "$src/test-rollout.mjs:/mock.mjs:ro" "$prefix-api:base" bun /mock.mjs mock >/dev/null
+    -v "$work/test-rollout.mjs:/mock.mjs:ro" "$prefix-api:base" bun /mock.mjs mock >/dev/null
 }
 
 # Runs deploy.sh for a tag, stamping each output line. Sets deploy_status, started, ended
@@ -130,7 +149,7 @@ image_of() { docker inspect -f '{{.Config.Image}}' "$1"; }
 probe() {
   curl -fsS -m 10 -o /dev/null -H 'content-type: application/json' \
     -H "x-forwarded-for: 10.9.$((RANDOM % 250)).$((RANDOM % 250))" \
-    -d '{"url":"https://example.com/"}' http://127.0.0.1:18080/v2/scrape 2>/dev/null
+    -d '{"url":"https://example.com/"}' "http://127.0.0.1:$port/v2/scrape" 2>/dev/null
 }
 wait_for() { # description, seconds, command...
   local what=$1 deadline=$((SECONDS + $2))
@@ -153,6 +172,9 @@ assert_single() { # tag
   maintenance=$(containers maintenance)
   [[ $(image_of "$maintenance") == "$prefix-api:$1" ]] || die "maintenance does not run $1"
   wait_for "an answer through web" 30 probe
+  # The check docker-publish.yml makes after each deploy.
+  compose exec -T gateway bun -e "fetch('http://127.0.0.1:8080/ready').then(r=>process.exit(r.status===200?0:1))" ||
+    die "/ready failed through compose exec"
 }
 
 first_deploy() { # tag
@@ -164,7 +186,7 @@ first_deploy() { # tag
 }
 
 start_load() {
-  bun "$src/test-rollout.mjs" load "$work/load.json" "$work/stop" &
+  bun "$work/test-rollout.mjs" load "$work/load.json" "$work/stop" &
   load_pid=$!
   sleep 3
 }
@@ -177,7 +199,7 @@ stop_load() {
     "fetch('http://127.0.0.1:3002/stats').then(r=>r.text()).then(t=>process.stdout.write(t))" \
     >"$work/stats.json"
 }
-check_load() { bun "$src/test-rollout.mjs" check "$work/load.json" "$work/stats.json" "$work/deploys" "$@"; }
+check_load() { bun "$work/test-rollout.mjs" check "$work/load.json" "$work/stats.json" "$work/deploys" "$@"; }
 
 setup
 
@@ -254,7 +276,22 @@ recover)
   assert_single a
   pass "two gateways left by an interrupted roll"
   ;;
-*)
-  die "unknown scenario: $scenario"
+drop)
+  first_deploy a
+  write_env mig
+  # The reader quits, as a lost SSH connection does, just when the stack starts to stop.
+  "$work/deploy.sh" 2>&1 | sed '/deploy: stopping first/q' >"$work/deploy.log" || true
+  grep -q 'deploy: stopping first' "$work/deploy.log" || die "the connection was not dropped mid-deploy"
+  assert_single mig
+  pass "a deploy finishes after its connection is lost"
+
+  "$work/deploy.sh" >"$work/first.log" 2>&1 &
+  first=$!
+  sleep 2
+  deploy_ok mig
+  wait "$first" || die "the first of two deploys failed"
+  grep -q 'deploy: waiting' "$work/deploy.log" || die "the second deploy did not wait"
+  assert_single mig
+  pass "a second deploy waits for the first"
   ;;
 esac

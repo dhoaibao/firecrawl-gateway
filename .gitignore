@@ -4,3 +4,4 @@
 .playwright-mcp/
 .turbo/
 coverage/
+deploy/gateway/last-deploy.log
