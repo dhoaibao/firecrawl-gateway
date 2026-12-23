@@ -241,7 +241,7 @@ Use the components in `apps/admin/src/components/ui/`. Do not introduce new thir
 7. **Loading states:** use `PageSkeleton` for full-page loads, `Skeleton` for partial content, and inline spinner icons for button actions.
 8. **Toast feedback:** use `useToast()` for all async success/error feedback instead of inline alerts, except for persistent form-level errors.
 9. **Icons:** import from `lucide-react`; do not add new icon sets.
-10. **Routes:** pages are lazy-loaded in `App.tsx`; add new pages inside the authenticated layout unless they are public. Keep the admin root-hosted and use the API base helper for API calls.
+10. **Routes:** pages are lazy-loaded in `App.tsx` with `lazyPage` (`lib/lazyPage.ts`); add new pages inside the authenticated layout unless they are public, and list each in `signedInPages` so it is fetched before the first click. Keep the admin root-hosted and use the API base helper for API calls.
 11. **Reorderable lists:** Configure uses accessible up/down `Button` controls rather than a drag-and-drop dependency; do not introduce a drag-and-drop library without explicit approval.
 12. **EmptyState actions** currently use a custom button styled like `Button default`; prefer migrating to the `Button` primitive for consistency.
 

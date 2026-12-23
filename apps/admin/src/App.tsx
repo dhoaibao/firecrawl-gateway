@@ -1,17 +1,20 @@
-import { Suspense, lazy } from "react";
-import { BrowserRouter, Routes, Route, Navigate, Outlet } from "react-router-dom";
+import { Suspense, useEffect } from "react";
+import { BrowserRouter, Routes, Route, Navigate, Outlet, useLocation } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
 import { resolveAuthGuard } from "@/lib/auth";
+import { lazyPage } from "@/lib/lazyPage";
 import { ToastProvider } from "@/contexts/ToastContext";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import Sidebar from "@/components/Sidebar";
 
-const Dashboard = lazy(() => import("@/pages/Dashboard"));
-const Login = lazy(() => import("@/pages/Login"));
-const ApiKeys = lazy(() => import("@/pages/ApiKeys"));
-const Configure = lazy(() => import("@/pages/Configure"));
-const CloudKeys = lazy(() => import("@/pages/CloudKeys"));
-const Account = lazy(() => import("@/pages/Account"));
+const Dashboard = lazyPage(() => import("@/pages/Dashboard"));
+const Login = lazyPage(() => import("@/pages/Login"));
+const ApiKeys = lazyPage(() => import("@/pages/ApiKeys"));
+const Configure = lazyPage(() => import("@/pages/Configure"));
+const CloudKeys = lazyPage(() => import("@/pages/CloudKeys"));
+const Account = lazyPage(() => import("@/pages/Account"));
+
+const signedInPages = [Dashboard, ApiKeys, CloudKeys, Configure, Account];
 
 function LoadingScreen() {
   return (
@@ -34,11 +37,23 @@ function RequireAuth({ children }: { children: React.ReactNode }) {
 }
 
 function AuthenticatedLayout() {
+  const { pathname } = useLocation();
+
+  useEffect(() => {
+    // Fetch the other pages now so a sidebar click does not wait on the network. A failure is
+    // ignored here: opening the page retries the download.
+    for (const page of signedInPages) page.preload().catch(() => {});
+  }, []);
+
   return (
     <div className="flex min-h-screen bg-background">
       <Sidebar />
       <main className="flex-1 pt-14 lg:ml-60 lg:pt-0">
-        <Outlet />
+        {/* Keyed by path: the router navigates in a transition, which would otherwise keep the old
+            page and sidebar highlight on screen until an unfetched page arrived. */}
+        <Suspense key={pathname} fallback={<LoadingScreen />}>
+          <Outlet />
+        </Suspense>
       </main>
     </div>
   );
@@ -68,46 +83,11 @@ export default function App() {
                 </RequireAuth>
               }
             >
-              <Route
-                path="/"
-                element={
-                  <Suspense fallback={<LoadingScreen />}>
-                    <Dashboard />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="/api-keys"
-                element={
-                  <Suspense fallback={<LoadingScreen />}>
-                    <ApiKeys />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="/cloud-keys"
-                element={
-                  <Suspense fallback={<LoadingScreen />}>
-                    <CloudKeys />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="/configure"
-                element={
-                  <Suspense fallback={<LoadingScreen />}>
-                    <Configure />
-                  </Suspense>
-                }
-              />
-              <Route
-                path="/account"
-                element={
-                  <Suspense fallback={<LoadingScreen />}>
-                    <Account />
-                  </Suspense>
-                }
-              />
+              <Route path="/" element={<Dashboard />} />
+              <Route path="/api-keys" element={<ApiKeys />} />
+              <Route path="/cloud-keys" element={<CloudKeys />} />
+              <Route path="/configure" element={<Configure />} />
+              <Route path="/account" element={<Account />} />
             </Route>
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
