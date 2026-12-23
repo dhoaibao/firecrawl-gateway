@@ -59,7 +59,7 @@ export default function Pagination({
         <span className="font-medium text-foreground">{totalItems}</span>
       </div>
 
-      <div className="flex items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {onPageSizeChange && (
           <Select value={String(pageSize)} onValueChange={(v) => onPageSizeChange(Number(v))}>
             <SelectTrigger className="h-8 w-[7rem] bg-surface-3 text-sm" aria-label="Rows per page">
@@ -76,7 +76,7 @@ export default function Pagination({
         )}
 
         <PaginationNav className="mx-0 w-auto">
-          <PaginationContent>
+          <PaginationContent className="flex-wrap">
             <PaginationItem>
               <Button
                 variant="outline"
@@ -105,7 +105,8 @@ export default function Pagination({
             {visiblePages.map((page, idx) =>
               page === "..." ? (
                 <PaginationItem key={`ellipsis-${idx}`}>
-                  <PaginationEllipsis className="size-8 text-muted-foreground" />
+                  {/* `relative` keeps the screen-reader text inside the card. */}
+                  <PaginationEllipsis className="relative size-8 text-muted-foreground" />
                 </PaginationItem>
               ) : (
                 <PaginationItem key={page}>

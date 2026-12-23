@@ -897,7 +897,7 @@ export default function Dashboard() {
 
         {/* Request History table */}
         <Card className="gap-0 overflow-hidden rounded-lg border-white/[0.06] bg-surface-2 py-0 shadow-none">
-          <CardHeader className="border-b border-white/[0.06] bg-surface-3 px-5 py-4">
+          <CardHeader className="grid-cols-[minmax(0,1fr)] border-b border-white/[0.06] bg-surface-3 px-5 py-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <Database className="size-4 text-muted-foreground" />
@@ -970,10 +970,10 @@ export default function Dashboard() {
                   <Badge
                     key={filter.key}
                     variant="secondary"
-                    className="cursor-pointer gap-1 border-white/[0.06] bg-white/[0.06] text-foreground transition-colors hover:bg-white/[0.12]"
+                    className="max-w-full cursor-pointer gap-1 border-white/[0.06] bg-white/[0.06] text-foreground transition-colors hover:bg-white/[0.12]"
                     onClick={filter.clear}
                   >
-                    {filter.label}
+                    <span className="truncate">{filter.label}</span>
                     <X className="size-3" />
                   </Badge>
                 ))}

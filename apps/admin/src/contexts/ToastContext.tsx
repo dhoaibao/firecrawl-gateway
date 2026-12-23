@@ -21,7 +21,8 @@ export function useToastContext(): ToastContextValue {
 export function ToastProvider({ children }: { children: ReactNode }) {
   const addToast = useCallback((message: string, type: ToastType = "error") => {
     if (type === "success") toast.success(message);
-    else toast.error(message);
+    // The message is the id, so calls failing the same way update one toast instead of stacking.
+    else toast.error(message, { id: message });
   }, []);
   const value = useMemo(() => ({ addToast }), [addToast]);
 

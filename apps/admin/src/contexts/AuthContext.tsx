@@ -1,4 +1,5 @@
 import { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from "react";
+import { onUnauthorized } from "@/lib/api";
 import { fetchCurrentAdmin, loginAdmin, logoutAdmin, type AdminIdentity } from "@/lib/auth";
 
 export type { AdminIdentity };
@@ -27,6 +28,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void fetchAdmin();
   }, [fetchAdmin]);
+
+  // The session ended under a signed-in page: clearing the admin sends RequireAuth to the login.
+  useEffect(() => onUnauthorized(() => setAdmin(null)), []);
 
   const login = useCallback(async (email: string, password: string) => {
     setAdmin(await loginAdmin(email, password));

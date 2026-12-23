@@ -38,6 +38,9 @@ All notable repository changes are documented here. This file follows the struct
 
 ### Fixed
 
+- The admin no longer lets Save replace stored settings or Cloud API keys after they failed to load: Configure and Cloud API Keys show the failure with a Retry button, and Save is enabled only when something changed. Cloud API Keys also warns when the API returns no key list, which includes keys it cannot decrypt.
+- An expired admin session now opens the login page instead of showing empty pages; identical error toasts no longer stack.
+- Admin pages no longer scroll sideways on narrow screens; wide tables scroll inside their own area.
 - The self-hosted Firecrawl stack pins `playwright-service` to `sha-2728749372ee` instead of `latest`. Builds from before 2026-10-21 have CVE-2026-116066 (a scraped page can reach private addresses through DNS rebinding), and a deploy never refreshed `latest`. If your `.env` or `FIRECRAWL_ENV_FILE` secret sets `PLAYWRIGHT_SERVICE_VERSION`, change it there too.
 - A failed upstream call no longer returns the runtime's own error text, which could carry the upstream URL: the `502` body and `x-hybrid-firecrawl-fallback-reason` say `Gateway upstream timeout` or `Gateway upstream request failed`. The audit log adds a short code such as `ECONNREFUSED` or `TIMEOUT`.
 - When the upstream disconnected or stalled after its response had started, the client connection stayed open and the upstream URL could be logged. The gateway now closes the connection without ending the response and logs one warning with the backend and short code.

@@ -489,7 +489,7 @@ export default function ApiKeys() {
             Virtual API key created. Copy it now — it won't be shown again.
           </p>
           <div className="flex items-center gap-2">
-            <code className="flex-1 rounded-lg bg-surface-2 px-3 py-2 text-sm font-mono text-foreground">
+            <code className="min-w-0 flex-1 break-all rounded-lg bg-surface-2 px-3 py-2 text-sm font-mono text-foreground">
               {createdKey.key}
             </code>
             <Button

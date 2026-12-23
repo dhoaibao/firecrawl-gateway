@@ -48,7 +48,7 @@ function AuthenticatedLayout() {
   return (
     <div className="flex min-h-screen bg-background">
       <Sidebar />
-      <main className="flex-1 pt-14 lg:ml-60 lg:pt-0">
+      <main className="min-w-0 flex-1 pt-14 lg:ml-60 lg:pt-0">
         {/* Keyed by path: the router navigates in a transition, which would otherwise keep the old
             page and sidebar highlight on screen until an unfetched page arrived. */}
         <Suspense key={pathname} fallback={<LoadingScreen />}>

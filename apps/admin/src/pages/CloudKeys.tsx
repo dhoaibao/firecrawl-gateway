@@ -1,13 +1,15 @@
 import { useState, useEffect, useCallback, useRef } from "react";
-import { Save, RotateCcw, Plus, Trash2, CreditCard, RefreshCw } from "lucide-react";
+import { Save, RotateCcw, Plus, Trash2, CreditCard, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { useToast } from "@/hooks/useToast";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import PageLayout from "@/components/PageLayout";
+import EmptyState from "@/components/EmptyState";
 import { api } from "@/lib/api";
 import { creditKeyPrefix, nextUpPrefixes } from "@/lib/credits";
+import { canSave, readCloudKeys, type LoadState } from "@/lib/settingsForm";
 import { Badge } from "@/components/ui/badge";
 import {
   Select,
@@ -59,7 +61,7 @@ function ApiKeyRow({
 }) {
   return (
     <div className="flex flex-col gap-2 rounded-lg border border-white/[0.06] bg-surface-1 px-4 py-3">
-      <div className="flex items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 min-w-0">
           <code className="truncate text-sm font-mono text-foreground" title={row.key}>
             {maskKey(row.key)}
@@ -127,7 +129,8 @@ function ApiKeyRow({
 }
 
 export default function CloudKeys() {
-  const [loading, setLoading] = useState(true);
+  const [load, setLoad] = useState<LoadState>("loading");
+  const [listed, setListed] = useState(true);
   const [saving, setSaving] = useState(false);
   const [apiKeyRows, setApiKeyRows] = useState<ApiKeyRow[]>([]);
   const [newKey, setNewKey] = useState("");
@@ -177,23 +180,25 @@ export default function CloudKeys() {
     [addToast],
   );
 
+  /** Resolves to true when the page now shows the stored keys. */
   const fetchSettings = useCallback(
     async (signal?: AbortSignal) => {
       try {
         const json = await api.get<{ data: SettingsData }>("/admin/api/settings", { signal });
-        if (signal?.aborted) return;
-        const data = json.data || {};
+        if (signal?.aborted) return false;
+        const stored = readCloudKeys(json.data || {});
         idCounter.current = 0;
-        const rows = makeRows(data.firecrawl_api_keys || [], idCounter);
+        const rows = makeRows(stored.entries, idCounter);
         setApiKeyRows(rows);
+        setListed(stored.listed);
         setSavedSnapshot(JSON.stringify(toEntries(rows)));
+        setLoad("ready");
+        return true;
       } catch (err) {
-        if (signal?.aborted) return;
+        if (signal?.aborted) return false;
+        setLoad("failed");
         addToast(err instanceof Error ? err.message : "Failed to load settings", "error");
-      } finally {
-        if (!signal?.aborted) {
-          setLoading(false);
-        }
+        return false;
       }
     },
     [addToast],
@@ -211,7 +216,7 @@ export default function CloudKeys() {
     return () => controller.abort();
   }, [fetchCreditUsage]);
 
-  const isDirty = Boolean(savedSnapshot) && JSON.stringify(toEntries(apiKeyRows)) !== savedSnapshot;
+  const isDirty = load === "ready" && JSON.stringify(toEntries(apiKeyRows)) !== savedSnapshot;
 
   useEffect(() => {
     if (!isDirty) return;
@@ -250,6 +255,7 @@ export default function CloudKeys() {
       const entries = toEntries(apiKeyRows);
       await api.put<{ data: SettingsData }>("/admin/api/settings", { firecrawl_api_keys: entries });
       setSavedSnapshot(JSON.stringify(entries));
+      setListed(true);
       await fetchCreditUsage();
       addToast("Cloud API keys saved successfully", "success");
     } catch (err) {
@@ -267,14 +273,32 @@ export default function CloudKeys() {
       confirmLabel: "Reset",
       variant: "warning",
       onConfirm: async () => {
-        setLoading(true);
-        await fetchSettings();
-        addToast("Cloud API keys reset", "success");
+        setLoad("loading");
+        if (await fetchSettings()) addToast("Cloud API keys reset", "success");
       },
     });
   }
 
-  if (loading) {
+  function handleRetry() {
+    setLoad("loading");
+    void fetchSettings();
+    void fetchCreditUsage();
+  }
+
+  if (load === "failed") {
+    return (
+      <PageLayout title="Cloud API Keys" icon={CreditCard}>
+        <EmptyState
+          icon={TriangleAlert}
+          title="Could not load the Cloud API keys"
+          description="Nothing can be saved until they load, so the stored keys stay as they are."
+          action={{ label: "Retry", onClick: handleRetry }}
+        />
+      </PageLayout>
+    );
+  }
+
+  if (load === "loading") {
     return (
       <PageLayout title="Cloud API Keys" icon={CreditCard}>
         <div className="space-y-4">
@@ -297,7 +321,11 @@ export default function CloudKeys() {
           <Button variant="outline" size="sm" onClick={() => void handleReset()} disabled={saving}>
             <RotateCcw className="size-4 mr-1" /> Reset
           </Button>
-          <Button size="sm" onClick={() => void handleSave()} disabled={saving}>
+          <Button
+            size="sm"
+            onClick={() => void handleSave()}
+            disabled={!canSave({ load, dirty: isDirty, saving })}
+          >
             <Save className="size-4 mr-1" />{" "}
             {saving ? "Saving..." : isDirty ? "Save Changes" : "Saved"}
           </Button>
@@ -389,8 +417,18 @@ export default function CloudKeys() {
               {creditUsageLoading ? "Refreshing..." : "Refresh usage"}
             </Button>
           </div>
+          {!listed && (
+            <div
+              role="alert"
+              className="rounded-lg border border-warning-muted/60 bg-warning-muted/20 px-4 py-3 text-sm text-warning-fg"
+            >
+              The server returned no saved key list. If keys were saved before, the gateway may be
+              unable to decrypt them: check FIRECRAWL_KEYS_ENCRYPTION_KEY, because saving here
+              replaces them.
+            </div>
+          )}
           <div className="space-y-2">
-            {apiKeyRows.length === 0 && (
+            {apiKeyRows.length === 0 && listed && (
               <div className="flex items-center gap-2 rounded-lg border border-white/[0.06] bg-surface-1 px-4 py-3 text-sm text-muted-foreground">
                 No API keys configured. Cloud fallback and cloud-first routing will not work until
                 you add at least one key.

@@ -64,6 +64,7 @@ A dark-themed, data-dense administrative dashboard for operating a hybrid Firecr
 - **Content max-width:** `max-w-[1680px]` centered with `mx-auto`.
 - **Content padding:** `px-4 py-4 lg:px-6`.
 - **Main content offset:** `pt-14 lg:pt-0` to clear the mobile top bar.
+- **No page-wide horizontal scroll:** the layout `main` keeps `min-w-0`, so wide tables scroll inside their own container.
 - **Page header pattern:** icon (`size-5`) + title + optional count + right-aligned actions, separated by `mb-6`.
 - **Grid conventions:**
   - Metric grid: `grid gap-3 sm:grid-cols-2 xl:grid-cols-5`.
@@ -239,11 +240,12 @@ Use the components in `apps/admin/src/components/ui/`. Do not introduce new thir
 5. **Page layout must use `PageLayout`** for consistent title/action/header spacing.
 6. **Tables must use `DataTable` or `Table` primitives** and include an `EmptyState` when data is absent.
 7. **Loading states:** use `PageSkeleton` for full-page loads, `Skeleton` for partial content, and inline spinner icons for button actions.
-8. **Toast feedback:** use `useToast()` for all async success/error feedback instead of inline alerts, except for persistent form-level errors.
+8. **Toast feedback:** use `useToast()` for all async success/error feedback instead of inline alerts, except for persistent form-level errors. Identical error toasts share one id and update in place.
 9. **Icons:** import from `lucide-react`; do not add new icon sets.
 10. **Routes:** pages are lazy-loaded in `App.tsx` with `lazyPage` (`lib/lazyPage.ts`); add new pages inside the authenticated layout unless they are public, and list each in `signedInPages` so it is fetched before the first click. Keep the admin root-hosted and use the API base helper for API calls.
 11. **Reorderable lists:** Configure uses accessible up/down `Button` controls rather than a drag-and-drop dependency; do not introduce a drag-and-drop library without explicit approval.
-12. **EmptyState actions** currently use a custom button styled like `Button default`; prefer migrating to the `Button` primitive for consistency.
+12. **Settings pages:** when the first load fails, show an `EmptyState` with Retry instead of the form, and enable Save only through `canSave` (`lib/settingsForm.ts`). Call admin endpoints through `lib/api.ts`: a 401 there signs the UI out.
+13. **EmptyState actions** currently use a custom button styled like `Button default`; prefer migrating to the `Button` primitive for consistency.
 
 ## Verification Checklist
 

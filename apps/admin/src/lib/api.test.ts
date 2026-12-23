@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { afterEach, describe, it } from "node:test";
-import { api, ApiError, apiUrl } from "@/lib/api";
+import { api, ApiError, apiUrl, onUnauthorized } from "@/lib/api";
 
 const originalFetch = globalThis.fetch;
 
@@ -79,5 +79,47 @@ describe("api client", () => {
       (err: unknown) =>
         err instanceof ApiError && err.status === 502 && err.message === "Request failed with 502",
     );
+  });
+});
+
+describe("api client session expiry", () => {
+  function respond(status: number, error: string) {
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error }), {
+        status,
+        headers: { "content-type": "application/json" },
+      })) as typeof fetch;
+  }
+
+  it("runs the sign-out handler once on 401 and reports an expired session", async () => {
+    let signOuts = 0;
+    const unsubscribe = onUnauthorized(() => (signOuts += 1));
+    respond(401, "Unauthorized");
+
+    await assert.rejects(
+      () => api.get("/admin/api/settings"),
+      (err: unknown) =>
+        err instanceof ApiError &&
+        err.status === 401 &&
+        err.message === "Your session has expired. Sign in again.",
+    );
+    assert.equal(signOuts, 1);
+
+    unsubscribe();
+    await assert.rejects(() => api.get("/admin/api/settings"));
+    assert.equal(signOuts, 1);
+  });
+
+  it("keeps the session and the server message for other error statuses", async () => {
+    let signOuts = 0;
+    const unsubscribe = onUnauthorized(() => (signOuts += 1));
+
+    for (const status of [400, 403, 404, 429, 500]) {
+      respond(status, `failed ${status}`);
+      await assert.rejects(() => api.get("/admin/api/settings"), { message: `failed ${status}` });
+    }
+
+    assert.equal(signOuts, 0);
+    unsubscribe();
   });
 });

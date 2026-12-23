@@ -1,5 +1,14 @@
 import { useState, useEffect, useCallback } from "react";
-import { Settings, Save, RotateCcw, Shield, Route, Database, Bell } from "lucide-react";
+import {
+  Settings,
+  Save,
+  RotateCcw,
+  Shield,
+  Route,
+  Database,
+  Bell,
+  TriangleAlert,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
@@ -14,6 +23,8 @@ import { DEFAULT_ROUTE_MODE, ROUTE_MODES } from "@/lib/routing";
 import { useToast } from "@/hooks/useToast";
 import { useConfirmDialog } from "@/components/ConfirmDialog";
 import PageLayout from "@/components/PageLayout";
+import EmptyState from "@/components/EmptyState";
+import { canSave, type LoadState } from "@/lib/settingsForm";
 import { api } from "@/lib/api";
 import type { SettingsData } from "@/types";
 
@@ -117,7 +128,7 @@ const CATEGORIES = [
 
 export default function Configure() {
   const [settings, setSettings] = useState<SettingsData>({});
-  const [loading, setLoading] = useState(true);
+  const [load, setLoad] = useState<LoadState>("loading");
   const [saving, setSaving] = useState(false);
   const [savedSnapshot, setSavedSnapshot] = useState("");
   // The bot token is write-only: the server returns only a masked form, so a new
@@ -131,21 +142,22 @@ export default function Configure() {
     document.title = "Configure — Firecrawl Gateway";
   }, []);
 
+  /** Resolves to true when the page now shows the stored settings. */
   const fetchSettings = useCallback(
     async (signal?: AbortSignal) => {
       try {
         const json = await api.get<{ data: SettingsData }>("/admin/api/settings", { signal });
-        if (signal?.aborted) return;
+        if (signal?.aborted) return false;
         const data = json.data || {};
         setSettings(data);
         setSavedSnapshot(JSON.stringify(data));
+        setLoad("ready");
+        return true;
       } catch (err) {
-        if (signal?.aborted) return;
+        if (signal?.aborted) return false;
+        setLoad("failed");
         addToast(err instanceof Error ? err.message : "Failed to load settings", "error");
-      } finally {
-        if (!signal?.aborted) {
-          setLoading(false);
-        }
+        return false;
       }
     },
     [addToast],
@@ -158,7 +170,7 @@ export default function Configure() {
   }, [fetchSettings]);
 
   const isDirty =
-    Boolean(savedSnapshot) &&
+    load === "ready" &&
     (JSON.stringify(settings) !== savedSnapshot || tokenDraft.trim() !== "" || removeToken);
 
   useEffect(() => {
@@ -217,16 +229,33 @@ export default function Configure() {
       confirmLabel: "Reset",
       variant: "warning",
       onConfirm: async () => {
-        setLoading(true);
+        setLoad("loading");
         setTokenDraft("");
         setRemoveToken(false);
-        await fetchSettings();
-        addToast("Settings reset", "success");
+        if (await fetchSettings()) addToast("Settings reset", "success");
       },
     });
   }
 
-  if (loading) {
+  function handleRetry() {
+    setLoad("loading");
+    void fetchSettings();
+  }
+
+  if (load === "failed") {
+    return (
+      <PageLayout title="Configure" icon={Settings}>
+        <EmptyState
+          icon={TriangleAlert}
+          title="Could not load the settings"
+          description="Nothing can be saved until they load, so the stored settings stay as they are."
+          action={{ label: "Retry", onClick: handleRetry }}
+        />
+      </PageLayout>
+    );
+  }
+
+  if (load === "loading") {
     return (
       <PageLayout title="Configure" icon={Settings}>
         <div className="space-y-4">
@@ -249,7 +278,11 @@ export default function Configure() {
           <Button variant="outline" size="sm" onClick={() => void handleReset()} disabled={saving}>
             <RotateCcw className="size-4 mr-1" /> Reset
           </Button>
-          <Button size="sm" onClick={() => void handleSave()} disabled={saving}>
+          <Button
+            size="sm"
+            onClick={() => void handleSave()}
+            disabled={!canSave({ load, dirty: isDirty, saving })}
+          >
             <Save className="size-4 mr-1" />{" "}
             {saving ? "Saving..." : isDirty ? "Save Changes" : "Saved"}
           </Button>

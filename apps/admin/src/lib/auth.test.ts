@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { apiUrl } from "@/lib/api";
+import { apiUrl, onUnauthorized } from "@/lib/api";
 import { fetchCurrentAdmin, loginAdmin, logoutAdmin, resolveAuthGuard } from "@/lib/auth";
 
 describe("admin auth session helpers", () => {
@@ -44,9 +44,13 @@ describe("admin auth session helpers", () => {
         status: 401,
         headers: { "content-type": "application/json" },
       })) as typeof fetch;
+    let signOuts = 0;
+    const unsubscribe = onUnauthorized(() => (signOuts += 1));
     await assert.rejects(() => loginAdmin("admin@example.com", "wrong", badLogin), {
       message: "Invalid credentials",
     });
+    assert.equal(signOuts, 0);
+    unsubscribe();
 
     const nonJsonLogin = (async () => new Response("error", { status: 500 })) as typeof fetch;
     await assert.rejects(() => loginAdmin("admin@example.com", "wrong", nonJsonLogin), {
