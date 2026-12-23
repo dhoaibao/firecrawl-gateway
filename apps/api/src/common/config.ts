@@ -134,6 +134,16 @@ const optionalRedisUrl = z.preprocess(
 
 const MIN_METRICS_TOKEN_LENGTH = 16;
 
+// Printable ASCII without whitespace, so a malformed token fails startup instead of failing
+// every self-hosted request. Non-aborting, like `optionalRedisUrl`.
+const optionalSelfHostedToken = z.preprocess(
+  (value) => (value ? String(value).trim() : ""),
+  z.string().refine((value) => value === "" || /^[!-~]{16,}$/.test(value), {
+    message:
+      "FIRECRAWL_SELF_HOSTED_TOKEN must be at least 16 printable ASCII characters without whitespace",
+  }),
+);
+
 export const configSchema = z
   .object({
     port: coercedInt((s) => s.refine((n) => n > 0, "Number must be greater than 0"), 8080),
@@ -144,6 +154,8 @@ export const configSchema = z
     selfHostedBaseUrl: urlString
       .default("http://127.0.0.1:3002")
       .transform((value) => value.replace(/\/+$/, "")),
+    // Bearer token sent to the self-hosted backend only; blank sends none.
+    selfHostedToken: optionalSelfHostedToken,
     requestTimeoutMs: coercedInt(
       (s) => s.refine((n) => n > 0, "Number must be greater than 0"),
       120_000,
@@ -235,6 +247,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): ApiConfig {
     port: env.PORT,
     cloudBaseUrl: env.FIRECRAWL_CLOUD_BASE_URL,
     selfHostedBaseUrl: env.FIRECRAWL_SELF_HOSTED_URL,
+    selfHostedToken: env.FIRECRAWL_SELF_HOSTED_TOKEN,
     requestTimeoutMs: env.API_REQUEST_TIMEOUT_MS ?? env.GATEWAY_REQUEST_TIMEOUT_MS,
     selfHostedBreakerFailureThreshold: env.SELF_HOSTED_BREAKER_FAILURE_THRESHOLD,
     selfHostedBreakerCooldownMs: env.SELF_HOSTED_BREAKER_COOLDOWN_MS,

@@ -2483,3 +2483,156 @@ describe("ProxyService routing outcomes", () => {
     });
   });
 });
+
+describe("ProxyService self-hosted token", () => {
+  const TOKEN = "self-hosted-token-0123456789";
+  const CLOUD_KEY = "fc_cloud_key_1111111111";
+
+  function setup({
+    selfHostedToken,
+    authEnabled = false,
+    mode = "self-hosted-only",
+  }: {
+    selfHostedToken?: string;
+    authEnabled?: boolean;
+    mode?: string;
+  }) {
+    const encrypted = encryptSettingValue(
+      JSON.stringify([CLOUD_KEY]),
+      config.firecrawlKeysEncryptionKey,
+    );
+    const settings = settingsWith(
+      { firecrawl_api_keys: { key: "firecrawl_api_keys", value: encrypted } },
+      mode,
+    );
+    const credits = makeCredits();
+    credits.reserve.mockResolvedValue({
+      key: CLOUD_KEY,
+      keyId: "opaque-1",
+      amount: 1,
+      source: "local",
+    });
+    const service = new ProxyService(
+      { ...config, authEnabled, selfHostedToken } as never,
+      settings as never,
+      {
+        validateApiKey: vi.fn().mockResolvedValue({ id: "key-1" }),
+        touchApiKey: vi.fn().mockResolvedValue(undefined),
+      } as never,
+      { appendAudit: vi.fn().mockResolvedValue(undefined) } as never,
+      credits as never,
+      makeMetrics() as never,
+    );
+    return { service, credits };
+  }
+
+  function authorizationOf(init: { headers: Record<string, string> }) {
+    return Object.entries(init.headers).filter(([name]) => name.toLowerCase() === "authorization");
+  }
+
+  function stubFetch(...statuses: number[]) {
+    const fetchMock = vi.fn();
+    for (const status of statuses)
+      fetchMock.mockResolvedValueOnce(new Response(status === 204 ? null : "failed", { status }));
+    vi.stubGlobal("fetch", fetchMock);
+    return fetchMock;
+  }
+
+  const admin = { email: "admin@example.com" };
+  const client = { authorization: "Bearer client_key" };
+
+  it.each([
+    ["auth on, client key", true, { headers: client }],
+    ["auth on, admin playground", true, { admin }],
+    ["auth off, client header", false, { headers: client }],
+    ["auth off, no client header", false, {}],
+  ])(
+    "sends only the configured token to self-hosted (%s)",
+    async (_label, authEnabled, request) => {
+      const fetchMock = stubFetch(204);
+      const { service } = setup({ selfHostedToken: TOKEN, authEnabled });
+
+      await service.handle(makeRequest(request), makeReply() as never);
+
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(authorizationOf(fetchMock.mock.calls[0][1])).toEqual([
+        ["authorization", `Bearer ${TOKEN}`],
+      ]);
+    },
+  );
+
+  it.each([
+    ["auth on", true, []],
+    ["auth off", false, [["authorization", "Bearer client_key"]]],
+  ])("leaves self-hosted headers unchanged without a token (%s)", async (_l, authEnabled, sent) => {
+    for (const selfHostedToken of [undefined, ""]) {
+      const fetchMock = stubFetch(204);
+      const { service } = setup({ selfHostedToken, authEnabled });
+
+      await service.handle(makeRequest({ headers: client }), makeReply() as never);
+
+      expect(authorizationOf(fetchMock.mock.calls[0][1])).toEqual(sent);
+    }
+  });
+
+  it("never sends the token to Cloud, directly or by fallback", async () => {
+    const direct = stubFetch(204);
+    await setup({ selfHostedToken: TOKEN, mode: "cloud-only" }).service.handle(
+      makeRequest(),
+      makeReply() as never,
+    );
+    expect(authorizationOf(direct.mock.calls[0][1])).toEqual([
+      ["authorization", `Bearer ${CLOUD_KEY}`],
+    ]);
+
+    const fallback = stubFetch(503, 204);
+    await setup({ selfHostedToken: TOKEN, mode: "self-hosted-first" }).service.handle(
+      makeRequest(),
+      makeReply() as never,
+    );
+    expect(fallback.mock.calls.map(([url]) => url)).toEqual([
+      "https://self.test/v1/test",
+      "https://cloud.test/v1/test",
+    ]);
+    expect(authorizationOf(fallback.mock.calls[1][1])).toEqual([
+      ["authorization", `Bearer ${CLOUD_KEY}`],
+    ]);
+  });
+
+  it("still blocks fallback for a request with sensitive headers", async () => {
+    const fetchMock = stubFetch(503);
+    const { service, credits } = setup({ selfHostedToken: TOKEN, mode: "self-hosted-first" });
+
+    await service.handle(makeRequest({ headers: { cookie: "a=b" } }), makeReply() as never);
+
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(credits.reserve).not.toHaveBeenCalled();
+  });
+
+  it("answers search from Cloud on every self-hosted 501 without opening the breaker", async () => {
+    const fetchMock = vi.fn(async (url: string) =>
+      url.startsWith(config.selfHostedBaseUrl)
+        ? new Response('{"success":false,"code":"CLOUD_ONLY"}', { status: 501 })
+        : new Response('{"success":true}', { status: 200 }),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    const { service } = setup({ mode: "self-hosted-first" });
+    const attempts = config.selfHostedBreakerFailureThreshold + 2;
+
+    for (let i = 0; i < attempts; i++) {
+      const reply = makeReply();
+      await service.handle(
+        makeRequest({ raw: { url: "/v2/search" }, url: "/v2/search" }),
+        reply as never,
+      );
+      const headers = reply.raw.writeHead.mock.calls[0]?.[1] ?? reply.headers.mock.calls[0]?.[0];
+      expect(headers).toMatchObject({ "x-hybrid-firecrawl-backend": "cloud" });
+    }
+
+    const selfHostedCalls = fetchMock.mock.calls.filter(([url]) =>
+      url.startsWith(config.selfHostedBaseUrl),
+    );
+    expect(selfHostedCalls).toHaveLength(attempts);
+    expect(fetchMock).toHaveBeenCalledTimes(attempts * 2);
+  });
+});

@@ -393,3 +393,32 @@ describe("loadConfig", () => {
     });
   });
 });
+
+describe("FIRECRAWL_SELF_HOSTED_TOKEN", () => {
+  it("is optional, trimmed, and unset when blank", () => {
+    expect(loadConfig(baseEnv).selfHostedToken).toBe("");
+    expect(loadConfig({ ...baseEnv, FIRECRAWL_SELF_HOSTED_TOKEN: "   " }).selfHostedToken).toBe("");
+    expect(
+      loadConfig({ ...baseEnv, FIRECRAWL_SELF_HOSTED_TOKEN: " 0123456789abcdef " }).selfHostedToken,
+    ).toBe("0123456789abcdef");
+  });
+
+  it.each([
+    "0123456789abcde",
+    " 0123456789abcde ",
+    "0123456789 abcdef",
+    "0123456789\tabcdef",
+    "0123456789\nabcdef",
+    "0123456789abcdef\u0007",
+    "0123456789abcdef\u00e9",
+  ])("fails startup for the malformed value %j without printing it", (token) => {
+    let message = "";
+    try {
+      loadConfig({ ...baseEnv, FIRECRAWL_SELF_HOSTED_TOKEN: token });
+    } catch (error) {
+      message = (error as Error).message;
+    }
+    expect(message).toMatch(/FIRECRAWL_SELF_HOSTED_TOKEN/);
+    expect(message).not.toContain("0123456789");
+  });
+});

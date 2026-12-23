@@ -11,6 +11,18 @@ Commit `c84dbf7` moves the production API from Node.js 22 to Bun 1.5.0. Local ch
 
 To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
 
+## Trial Firecrawl Local in place of the self-hosted stack
+
+Most requests are scrapes, and the `deploy/firecrawl` stack uses about 2.4 GB at idle. A hand-run spike of `firecrawl-local` 0.1.1 with `FIRECRAWL_CLOUD=off` peaked near 310 MB on 60 small JavaScript pages, six at a time. The gateway can already send it a token (`FIRECRAWL_SELF_HOSTED_TOKEN`).
+
+- [ ] Add `deploy/firecrawl-local/`: a pinned image, a token, Chrome's sandbox on (Playwright's seccomp profile needs `chroot` added), and a health check that scrapes a real JavaScript page and rejects empty or `warning` results. Auto-restart stays off by default.
+- [ ] Compare output and memory with the current stack, and run at least 60 minutes of steady load, before switching traffic.
+- [ ] Local serves only `/v2`, and `/v2/search` answers `501` with Cloud off; `self-hosted-first` and `hybrid` then fall back to Cloud.
+
+## Upgrade the self-hosted Firecrawl stack
+
+- [ ] Verify the reported advisory CVE-2026-116066 (Playwright DNS rebinding; upstream is said to require v2.11.586 or later), then update `FIRECRAWL_VERSION` and the Playwright service image. The repository pins 2.11.489.
+
 ## Move to the next Bun 1.5.x release
 
 Bun 1.5.0 was four days old when it was adopted.

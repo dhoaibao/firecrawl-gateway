@@ -936,15 +936,19 @@ export class ProxyService {
     apiKey?: string,
   ): Record<string, string> {
     const next: Record<string, string> = {};
+    const token = backend === "self-hosted" ? this.config.selfHostedToken : "";
     for (const [key, value] of Object.entries(headers)) {
       const lower = key.toLowerCase();
       // Never forward cookies: the admin session cookie must not reach any upstream.
       if (hopByHopHeaders.has(lower) || lower === "x-firecrawl-route-mode" || lower === "cookie")
         continue;
-      if (lower === "authorization" && backend !== "cloud" && this.config.authEnabled) continue;
+      // The client's value never travels with the gateway's own self-hosted token.
+      if (lower === "authorization" && backend !== "cloud" && (this.config.authEnabled || token))
+        continue;
       if (value !== undefined) next[key] = Array.isArray(value) ? value.join(", ") : value;
     }
     if (backend === "cloud" && apiKey) next.authorization = `Bearer ${apiKey}`;
+    if (token) next.authorization = `Bearer ${token}`;
     return next;
   }
 

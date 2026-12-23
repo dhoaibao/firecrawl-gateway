@@ -6,6 +6,7 @@ All notable repository changes are documented here. This file follows the struct
 
 ### Added
 
+- Optional `FIRECRAWL_SELF_HOSTED_TOKEN`: the gateway sends it as a Bearer token to the self-hosted backend only, in place of the client's `Authorization` header. Unset or blank keeps the previous headers; a value shorter than 16 printable ASCII characters or containing whitespace stops startup.
 - Contributor, security, conduct, support, issue-reporting, and pull-request guidance.
 - A release checklist covering versioning, tags, GitHub releases, deployment verification, and migration boundaries.
 - Pull-request CI validates `deploy/gateway` and `deploy/firecrawl` with `docker compose config`.
