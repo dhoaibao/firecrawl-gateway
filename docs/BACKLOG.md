@@ -15,6 +15,7 @@ To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
 
 `deploy/firecrawl-local/` and the gateway token exist; **Firecrawl Local** in [`SELF_HOST.md`](../SELF_HOST.md) has the runbook.
 
+- [ ] Deploy Local from `docker-publish.yml`; a push does not deploy it today. Publish its image to GHCR, add a deploy step gated on a `FIRECRAWL_LOCAL_ENV_FILE` secret that runs before the gateway step and stops the deploy if Local is not healthy, and handle a rollback to a tag that has no Local image.
 - [ ] Run at least 60 minutes of steady load, and compare output on your own URLs (only Firecrawl's pages were compared).
 - [ ] Choose `FIRECRAWL_LOCAL_BROWSER`: `auto` is faster but misses content that JavaScript adds.
 - [ ] Before real traffic, set `HEALTH_RESTART_AFTER_FAILURES` and a public probe page you control.
