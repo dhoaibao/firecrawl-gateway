@@ -67,7 +67,7 @@ export interface ApiResponse<T> {
   data: T;
 }
 
-/** `cloud` keys serve Cloud traffic; `fallback` keys only back up self-hosted in hybrid mode. */
+/** `cloud` keys serve Cloud traffic; `fallback` keys only back up Local in hybrid mode. */
 export type CloudKeyRole = "cloud" | "fallback";
 
 export interface CloudKeyEntry {

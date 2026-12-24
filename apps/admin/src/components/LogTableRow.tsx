@@ -2,6 +2,7 @@ import React from "react";
 import { Badge } from "@/components/ui/badge";
 import { Checkbox } from "@/components/ui/checkbox";
 import { TableCell, TableRow } from "@/components/ui/table";
+import { backendLabel, routeModeLabel } from "@/lib/routing";
 import { cn } from "@/lib/utils";
 import type { AuditEntry } from "@/types";
 
@@ -130,12 +131,12 @@ export const LogTableRow = React.memo(function LogTableRow({
           variant="outline"
           className="border-white/[0.06] bg-white/[0.02] font-mono text-[11px] text-muted-foreground"
         >
-          {entry.route_mode}
+          {routeModeLabel(entry.route_mode)}
         </Badge>
       </TableCell>
       <TableCell>
         <Badge variant={backendVariant(entry.backend_used)} className="border-white/[0.06]">
-          {entry.backend_used || "none"}
+          {backendLabel(entry.backend_used || "none")}
         </Badge>
       </TableCell>
       <TableCell>

@@ -4,7 +4,6 @@
 #
 #   start           install uploaded *.new files, bring Local up and require a real render
 #   gateway-env     print the lines that point the gateway's .env at Local
-#   retire-old      take the old stack (../firecrawl) down, once the gateway reaches Local
 #   refresh IMAGE   swap in a rebuild of the same version (TAG-next) with changed packages
 #
 # `verified` holds the ID of the last container that rendered a page. Job logs of a public
@@ -12,7 +11,7 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-command=${1:?usage: deploy.sh start|gateway-env|retire-old|refresh IMAGE}
+command=${1:?usage: deploy.sh start|gateway-env|refresh IMAGE}
 url=http://firecrawl-local:3002
 marker=verified
 # Hex, as `openssl rand -hex 32` prints it, and the other characters no .env reader changes.
@@ -129,28 +128,6 @@ gateway_env() {
     "$url" "$token" "${network%%$'\n'*}"
 }
 
-retire_old() {
-  local old=../firecrawl check
-  if [[ ! -f $old/docker-compose.yml ]]; then
-    echo "deploy: there is no old stack to remove"
-    return
-  fi
-  # /ready says nothing about the backend, so ask Local with the gateway's own URL and token.
-  check="const {FIRECRAWL_SELF_HOSTED_URL: url, FIRECRAWL_SELF_HOSTED_TOKEN: token} = process.env;
-if (url !== '$url') process.exit(1);
-fetch(url + '/health', {headers: {authorization: 'Bearer ' + token}, redirect: 'error', signal: AbortSignal.timeout(5000)})
-  .then((response) => process.exit(response.status === 200 ? 0 : 1))
-  .catch(() => process.exit(1));"
-  if ! (cd .. && compose exec -T gateway bun -e "$check"); then
-    echo "deploy: the gateway does not reach Firecrawl Local; keeping the old stack"
-    exit 1
-  fi
-  (cd "$old" && compose down --remove-orphans)
-  # Without its Compose file, later deploys leave this folder alone.
-  rm -f "$old/docker-compose.yml" "$old/.env"
-  echo "deploy: removed the old stack"
-}
-
 packages() {
   docker run --rm --network none --entrypoint dpkg-query "$1" -W -f '${Package} ${Version}\n'
 }
@@ -208,7 +185,6 @@ refresh() {
 case $command in
 start) start ;;
 gateway-env) gateway_env ;;
-retire-old) retire_old ;;
 refresh) refresh "${2:-}" ;;
 *)
   echo "unknown command: $command" >&2

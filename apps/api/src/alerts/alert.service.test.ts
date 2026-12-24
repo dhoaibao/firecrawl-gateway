@@ -316,8 +316,10 @@ describe("AlertService", () => {
 
     const texts = sentTexts(fetchMock);
     expect(texts).toHaveLength(2);
-    expect(texts[0]).toContain("circuit breaker is open");
+    expect(texts[0]).toContain("Firecrawl Local circuit breaker is open");
     expect(texts[1]).toContain("RESOLVED");
+    expect(texts[1]).toContain("Firecrawl Local circuit breaker is closed");
+    expect(texts.join("\n")).not.toContain("self-hosted");
   });
 
   it("treats a failed delivery as not sent and retries on the next check", async () => {

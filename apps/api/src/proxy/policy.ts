@@ -34,7 +34,7 @@ const cloudOnlyPathPatterns = [
 ];
 
 /**
- * Credential-bearing header names that restrict falling back from self-hosted
+ * Credential-bearing header names that restrict falling back from Local
  * to Cloud whether sent as HTTP wire headers or inside JSON body `headers`.
  */
 export function isSensitiveHeaderName(key: string): boolean {
@@ -123,8 +123,8 @@ export function chooseInitialBackend(
 /**
  * Splits the configured keys into the pool Cloud is tried with first and the
  * reserve held back for later. Only `hybrid` honours key roles: its `cloud`
- * keys come first and its `fallback` keys back up self-hosted. Without a
- * `cloud` key hybrid starts on self-hosted, or on the reserve when the request
+ * keys come first and its `fallback` keys back up Local. Without a
+ * `cloud` key hybrid starts on Local, or on the reserve when the request
  * requires Cloud. Every other mode uses all keys as one pool.
  */
 export function selectKeyPools(
@@ -152,10 +152,10 @@ export function selectKeyPools(
 }
 
 /**
- * Whether self-hosted-to-Cloud fallback is allowed for this request.
- * Only governs escalation from self-hosted to Cloud (including `hybrid` reserve
- * after a self-hosted failure); Cloud-required requests route directly to Cloud
- * (and `hybrid` reserve Cloud keys) without touching self-hosted.
+ * Whether Local-to-Cloud fallback is allowed for this request.
+ * Only governs escalation from Local to Cloud (including `hybrid` reserve
+ * after a Local failure); Cloud-required requests route directly to Cloud
+ * (and `hybrid` reserve Cloud keys) without touching Local.
  */
 export function isFallbackAllowed(routeMode: RouteMode, privacy: PrivacyFlags): boolean {
   if (routeMode !== "self-hosted-first" && routeMode !== "hybrid") return false;
@@ -164,7 +164,7 @@ export function isFallbackAllowed(routeMode: RouteMode, privacy: PrivacyFlags): 
   return true;
 }
 
-/** Whether the request may use a Cloud key, directly or as a self-hosted fallback. */
+/** Whether the request may use a Cloud key, directly or as a Local fallback. */
 export function mayUseCloudKeys(
   initialBackend: InitialBackend,
   routeMode: RouteMode,
@@ -200,7 +200,7 @@ export function isFallbackEligible(result: {
 }
 
 /**
- * Whether a self-hosted result says the backend itself is unavailable (no
+ * Whether a Local result says the backend itself is unavailable (no
  * answer, or a gateway/availability status). Deliberately narrower than
  * `isFallbackEligible`: a request-specific 4xx ("not supported", "actions") or a
  * generic 500 for one bad target page is not evidence the backend is down, and

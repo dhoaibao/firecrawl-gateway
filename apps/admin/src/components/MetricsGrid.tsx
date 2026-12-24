@@ -79,9 +79,9 @@ export default function MetricsGrid({
       icon: Radio,
     },
     {
-      label: "Self-hosted Requests",
+      label: "Local Requests",
       value: metrics.selfHosted.toLocaleString(),
-      detail: "self-hosted stack traffic",
+      detail: "Firecrawl Local traffic",
       icon: Server,
     },
     {

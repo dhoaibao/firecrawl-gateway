@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { Card, CardHeader, CardTitle } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
 import { api } from "@/lib/api";
+import { backendLabel } from "@/lib/routing";
 import { useToast } from "@/hooks/useToast";
 import { useAuditMetrics, statsToMetrics, formatPercent } from "@/hooks/useAuditMetrics";
 import { buildRequestBuckets, chartEnd, formatBucketTime } from "@/lib/requestBuckets";
@@ -576,7 +577,7 @@ export default function Dashboard() {
     if (backendFilter) {
       filters.push({
         key: "backend",
-        label: `Backend: ${backendFilter.charAt(0).toUpperCase() + backendFilter.slice(1)}`,
+        label: `Backend: ${backendLabel(backendFilter)}`,
         clear: () => setBackendFilter(""),
       });
     }

@@ -184,10 +184,10 @@ interface RoutePlan {
   cloudApiKeys: string[];
   /** Hybrid reserve: taken over once, when Cloud credit is out and only these keys can still answer. */
   fallbackApiKeys: string[];
-  /** Set once self-hosted has answered, so a Cloud quota failure never sends the request back. */
+  /** Set once Local has answered, so a Cloud quota failure never sends the request back. */
   selfHostedAttempted: boolean;
   /**
-   * Set when any upstream call was really made (Cloud or self-hosted), even if a
+   * Set when any upstream call was really made (Cloud or Local), even if a
    * later short-circuited result is the one sent back. Feeds the fallback window.
    */
   upstreamAttempted: boolean;
@@ -615,7 +615,7 @@ export class ProxyService {
       if (cloudAttempt)
         return { result: cloudAttempt.result, fallbackUsed: false, fallbackReason: "" };
       if (!isCloudQuotaFallbackAllowed(ctx.routeMode, plan.needsCloud)) {
-        // Explicit hybrid exception: Cloud-required requests cannot run on self-hosted,
+        // Explicit hybrid exception: Cloud-required requests cannot run on Local,
         // so Cloud reserve keys remain eligible even when privacy flags are set.
         const reserveAttempt = this.takeFallbackKeys(plan)
           ? await this.proxyCloud(ctx, plan)
@@ -722,8 +722,8 @@ export class ProxyService {
 
   /**
    * Hybrid reserve: the fallback keys answer when Cloud credit ran out on a
-   * request only Cloud can serve (explicitly exempt from self-hosted escalation
-   * privacy blocking because Cloud is already required), or when self-hosted
+   * request only Cloud can serve (explicitly exempt from Local escalation
+   * privacy blocking because Cloud is already required), or when Local
    * failed after Cloud credit ran out and privacy allows escalation. Returns
    * whether they replaced the outcome.
    */
@@ -734,7 +734,7 @@ export class ProxyService {
   ): Promise<boolean> {
     if (!plan.fallbackApiKeys.length) return false;
     const { result } = outcome;
-    // Explicit policy: Cloud-required hybrid traffic never touches self-hosted and stays
+    // Explicit policy: Cloud-required hybrid traffic never touches Local and stays
     // eligible for Cloud reserve keys regardless of privacy flags.
     const cloudOutOfQuota =
       plan.needsCloud.required &&
@@ -942,7 +942,7 @@ export class ProxyService {
       // Never forward cookies: the admin session cookie must not reach any upstream.
       if (hopByHopHeaders.has(lower) || lower === "x-firecrawl-route-mode" || lower === "cookie")
         continue;
-      // The client's value never travels with the gateway's own self-hosted token.
+      // The client's value never travels with the gateway's own token for Local.
       if (lower === "authorization" && backend !== "cloud" && (this.config.authEnabled || token))
         continue;
       if (value !== undefined) next[key] = Array.isArray(value) ? value.join(", ") : value;

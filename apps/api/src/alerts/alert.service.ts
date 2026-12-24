@@ -55,7 +55,7 @@ interface RuleCheck {
 
 /**
  * Sends Telegram notifications when the gateway needs attention: low estimated
- * Cloud credits, a high fallback ratio, or an open self-hosted circuit. Its
+ * Cloud credits, a high fallback ratio, or an open Local circuit. Its
  * settings come from the admin Configure page and are re-read on every check, so
  * changes apply within a minute without a restart; it stays idle until a bot
  * token and chat id are saved. Messages carry only aggregate numbers: never API
@@ -181,8 +181,8 @@ export class AlertService implements OnModuleInit, OnModuleDestroy {
     checks.push({
       rule: "circuit_open",
       active: circuit !== "closed",
-      firingText: `The self-hosted backend circuit breaker is ${circuit}: requests fail fast or use a fallback instead of reaching self-hosted.`,
-      resolvedText: "The self-hosted backend circuit breaker is closed again.",
+      firingText: `The Firecrawl Local circuit breaker is ${circuit}: requests fail fast or use a fallback instead of reaching Local.`,
+      resolvedText: "The Firecrawl Local circuit breaker is closed again.",
     });
 
     return checks;

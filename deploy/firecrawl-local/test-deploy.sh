@@ -1,18 +1,17 @@
 #!/usr/bin/env bash
-# Tests deploy.sh against a disposable copy of the server layout: a gateway folder, with
-# firecrawl-local and the old firecrawl stack beside it. Stub images stand in for Firecrawl
-# Local, so nothing is built from crates.io. Project names, networks and ports (13021-13024)
-# are its own, and everything it started is removed. Needs Docker.
+# Tests deploy.sh against a disposable copy of the server layout: a gateway folder with
+# firecrawl-local inside it. Stub images stand in for Firecrawl Local, so nothing is built from
+# crates.io. Project names, networks and ports (13021, 13022, 13024) are its own, and
+# everything it started is removed. Needs Docker.
 #
-# Usage: test-deploy.sh start|env|retire|refresh
+# Usage: test-deploy.sh start|env|refresh
 set -euo pipefail
 
-scenario=${1:?usage: test-deploy.sh start|env|retire|refresh}
+scenario=${1:?usage: test-deploy.sh start|env|refresh}
 src=$(cd "$(dirname "$0")" && pwd)
 case $scenario in
 start) port=13021 ;;
 env) port=13022 ;;
-retire) port=13023 ;;
 refresh) port=13024 ;;
 *)
   echo "unknown scenario: $scenario" >&2
@@ -22,7 +21,6 @@ esac
 prefix=fc-local-test-$scenario
 work=$(mktemp -d)
 local_dir=$work/firecrawl-local
-old_dir=$work/firecrawl
 token=0123456789abcdef-local-test
 
 unset COMPOSE_FILE COMPOSE_PROFILES COMPOSE_PROJECT_NAME COMPOSE_ENV_FILES
@@ -38,7 +36,7 @@ cleanup() {
   # What a scenario never created must not stop the rest of the cleanup.
   set +e
   local project
-  for project in gateway old local local-trial; do
+  for project in gateway local local-trial; do
     containers_of "$prefix-$project" | xargs -r docker rm -f >/dev/null 2>&1
   done
   docker network ls -q --filter "name=$prefix" | xargs -r docker network rm >/dev/null 2>&1
@@ -117,7 +115,7 @@ EOF
 }
 
 setup() {
-  mkdir -p "$local_dir" "$old_dir"
+  mkdir -p "$local_dir"
   # The real Compose file under a test project name; STUB_PORT tells a trial from the live one.
   # Compose expands the variable, not this script.
   # shellcheck disable=SC2016
@@ -142,16 +140,6 @@ networks:
     name: \${FIRECRAWL_NETWORK:?set FIRECRAWL_NETWORK}
     external: true
 EOF
-  cat >"$old_dir/docker-compose.yml" <<EOF
-name: $prefix-old
-services:
-  api:
-    image: $prefix-stub:base
-    entrypoint: ["bun", "-e", "setInterval(()=>{},1000)"]
-    init: true
-    env_file: .env
-EOF
-  echo "OLD=1" >"$old_dir/.env"
   build_images
 }
 
@@ -267,35 +255,6 @@ env)
   lines=$("$local_dir/deploy.sh" gateway-env 2>/dev/null) && die "gateway-env accepted a short token"
   [[ -z $lines ]] || die "gateway-env printed lines for a refused token"
   pass "gateway-env refuses a short token"
-  ;;
-retire)
-  (cd "$old_dir" && docker compose up -d >/dev/null 2>&1)
-  start_ok_local
-  old_running() { [[ -n $(docker ps -q --filter "label=com.docker.compose.project=$prefix-old") ]]; }
-  gateway_up() { (cd "$work" && docker compose up -d --force-recreate >/dev/null 2>&1); }
-
-  gateway_env || die "gateway-env failed"
-  echo "FIRECRAWL_SELF_HOSTED_TOKEN=wrong-token-0123456789" >>"$work/.env"
-  gateway_up
-  deploy_fails retire-old
-  old_running || die "the old stack was stopped although the token is wrong"
-  pass "a wrong token keeps the old stack"
-
-  gateway_env || die "gateway-env failed"
-  echo "FIRECRAWL_SELF_HOSTED_URL=http://$prefix-local-firecrawl-local-1:3002" >>"$work/.env"
-  gateway_up
-  deploy_fails retire-old
-  old_running || die "the old stack was stopped although the gateway does not point at Local"
-  pass "a gateway that does not point at Local keeps the old stack"
-
-  gateway_env || die "gateway-env failed"
-  gateway_up
-  deploy_ok retire-old
-  [[ -z $(containers_of "$prefix-old") ]] || die "the old stack is still there"
-  [[ ! -e $old_dir/docker-compose.yml && ! -e $old_dir/.env ]] || die "the old files are still there"
-  pass "the old stack is removed once the gateway reaches Local"
-  deploy_ok retire-old
-  pass "a second run does nothing"
   ;;
 refresh)
   variant v1 ok 1

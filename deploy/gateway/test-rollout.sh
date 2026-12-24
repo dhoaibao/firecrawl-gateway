@@ -104,7 +104,7 @@ USER bun'
   image api hang "CMD [\"bun\", \"-e\", \"$serve\"]"
   image api mig "$add_migration"
   image api noswitch "LABEL variant=noswitch"
-  # An image from before the gateway could send a token to the self-hosted backend.
+  # An image from before the gateway could send a token to Firecrawl Local.
   image api notoken 'USER root\nRUN grep -rl FIRECRAWL_SELF_HOSTED_TOKEN dist | xargs sed -i s/FIRECRAWL_SELF_HOSTED_TOKEN/REMOVED_TOKEN/g\nUSER bun'
   for tag in a b exit hang mig notoken; do docker tag "$prefix-web:base" "$prefix-web:$tag"; done
   # A web container from before the switch existed.

@@ -17,7 +17,7 @@ bun run db:migrate
 bun run dev
 ```
 
-To use the self-hosted backend, start Firecrawl Local with `cd deploy/firecrawl-local && cp .env.example .env`, set `FIRECRAWL_LOCAL_TOKEN` (`openssl rand -hex 32`), then `docker compose up -d --build --wait`. In the API's `.env` set `FIRECRAWL_SELF_HOSTED_URL=http://127.0.0.1:3012` and `FIRECRAWL_SELF_HOSTED_TOKEN` to the same token; there is no admin setting for it. Local serves only the `/v2` API.
+To use Firecrawl Local, start it with `cd deploy/firecrawl-local && cp .env.example .env`, set `FIRECRAWL_LOCAL_TOKEN` (`openssl rand -hex 32`), then `docker compose up -d --build --wait`. In the API's `.env` set `FIRECRAWL_SELF_HOSTED_URL=http://127.0.0.1:3012` and `FIRECRAWL_SELF_HOSTED_TOKEN` to the same token; there is no admin setting for it. Local serves only the `/v2` API.
 
 Run the admin independently with `cd apps/admin && bun run dev`, using `VITE_API_BASE_URL=http://localhost:8080`.
 

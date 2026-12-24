@@ -1,5 +1,5 @@
 # Firecrawl Local: one container that serves the Firecrawl v2 API (scrape, crawl, map), the
-# gateway's self-hosted backend. The workflows deploy it with deploy.sh. Setup and limits:
+# backend the gateway calls directly. The workflows deploy it with deploy.sh. Setup and limits:
 # ../../SELF_HOST.md.
 #
 # Usage by hand (from this directory):

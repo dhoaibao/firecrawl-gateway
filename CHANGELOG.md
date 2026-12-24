@@ -17,6 +17,8 @@ All notable repository changes are documented here. This file follows the struct
 
 ### Changed
 
+- The admin, the Telegram circuit alert and the docs now call the self-hosted backend Local (Firecrawl Local). API values such as `self-hosted-first`, the `x-hybrid-firecrawl-*` headers, env names, metrics and stored data are unchanged.
+- Removed the `retire-old` deploy command and the going-back steps for the old `deploy/firecrawl` stack, so the **Going back** section that an entry below names is gone.
 - **Breaking:** `deploy/firecrawl` (the five-service self-hosted Firecrawl stack) is removed, with its `FIRECRAWL_ENV_FILE` deploy step. Firecrawl Local serves only `/v2`, needs a token, and has no `/v2/search`. To go back, revert this change (see **Going back** in `SELF_HOST.md`).
 - Firecrawl Local renders every page by default (`FIRECRAWL_LOCAL_BROWSER=always`) and restarts after 3 failed health checks.
 - `deploy.sh` refuses a gateway image that cannot send `FIRECRAWL_SELF_HOSTED_TOKEN` while a token is set.

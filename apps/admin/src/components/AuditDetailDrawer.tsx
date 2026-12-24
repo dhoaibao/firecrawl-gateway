@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { useReturnFocus } from "@/hooks/useReturnFocus";
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from "@/components/ui/sheet";
 import { formatRelative } from "@/lib/date";
+import { backendLabel, routeModeLabel } from "@/lib/routing";
 import type { AuditEntry } from "@/types";
 
 interface AuditDetailDrawerProps {
@@ -155,10 +156,12 @@ export default function AuditDetailDrawer({
                   )}
                 </DetailRow>
                 <DetailRow label="Route mode">
-                  <code className="font-mono text-xs">{entry.route_mode || "—"}</code>
+                  <code className="font-mono text-xs">
+                    {routeModeLabel(entry.route_mode) || "—"}
+                  </code>
                 </DetailRow>
                 <DetailRow label="Backend">
-                  <Badge variant="outline">{entry.backend_used || "none"}</Badge>
+                  <Badge variant="outline">{backendLabel(entry.backend_used || "none")}</Badge>
                 </DetailRow>
                 <DetailRow label="Latency">
                   <span className="font-mono tabular-nums">{Math.round(entry.duration_ms)}ms</span>

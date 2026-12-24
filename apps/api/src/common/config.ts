@@ -135,7 +135,7 @@ const optionalRedisUrl = z.preprocess(
 const MIN_METRICS_TOKEN_LENGTH = 16;
 
 // Printable ASCII without whitespace, so a malformed token fails startup instead of failing
-// every self-hosted request. Non-aborting, like `optionalRedisUrl`.
+// every request to Local. Non-aborting, like `optionalRedisUrl`.
 const optionalSelfHostedToken = z.preprocess(
   (value) => (value ? String(value).trim() : ""),
   z.string().refine((value) => value === "" || /^[!-~]{16,}$/.test(value), {
@@ -150,18 +150,18 @@ export const configSchema = z
     cloudBaseUrl: urlString
       .default("https://api.firecrawl.dev")
       .transform((value) => value.replace(/\/+$/, "")),
-    // The self-hosted backend. 3002 is upstream Firecrawl's port; deploy/firecrawl-local publishes
-    // on 3012.
+    // The Firecrawl Local backend. 3002 is upstream Firecrawl's port; deploy/firecrawl-local
+    // publishes on 3012.
     selfHostedBaseUrl: urlString
       .default("http://127.0.0.1:3002")
       .transform((value) => value.replace(/\/+$/, "")),
-    // Bearer token sent to the self-hosted backend only; blank sends none.
+    // Bearer token sent to Firecrawl Local only; blank sends none.
     selfHostedToken: optionalSelfHostedToken,
     requestTimeoutMs: coercedInt(
       (s) => s.refine((n) => n > 0, "Number must be greater than 0"),
       120_000,
     ),
-    // Consecutive self-hosted failures (network error, 502/503/504) that open the
+    // Consecutive Local failures (network error, 502/503/504) that open the
     // circuit breaker; 0 disables it. The circuit stays open for the cooldown.
     selfHostedBreakerFailureThreshold: coercedInt(
       (s) => s.refine((n) => n >= 0, "Number must be greater than or equal to 0"),

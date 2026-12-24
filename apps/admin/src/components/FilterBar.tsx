@@ -11,7 +11,7 @@ import type { ApiKeyData, BackendFilter, StatusFilter, DateRange } from "@/types
 
 const backendFilters: Array<{ label: string; value: BackendFilter }> = [
   { label: "All", value: "" },
-  { label: "Self-hosted", value: "self-hosted" },
+  { label: "Local", value: "self-hosted" },
   { label: "Cloud", value: "cloud" },
 ];
 

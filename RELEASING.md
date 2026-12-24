@@ -49,7 +49,7 @@ The exact version, tag, and release are decisions for the maintainer; this check
 - Confirm the `maintenance` container logged a successful call (`docker compose logs maintenance`) and review logs without exposing secrets.
 - Check the deployed `IMAGE_TAG` (`sha-<7 hex>`) matches the intended commit; roll back by re-running the workflow manually with an earlier tag.
 
-Green GitHub checks do not prove that either app deployed successfully or that the self-hosted Firecrawl Local, Firecrawl Cloud, or PostgreSQL container configuration is correct.
+Green GitHub checks do not prove that either app deployed successfully or that Firecrawl Local, Firecrawl Cloud, or PostgreSQL container configuration is correct.
 
 ## Prisma migrations are separate
 

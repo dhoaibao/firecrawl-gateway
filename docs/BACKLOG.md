@@ -12,16 +12,16 @@ To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
 
 ## After the first production deploy of Firecrawl Local
 
-`docker-publish.yml` deploys Local and removes the old stack (see [`SELF_HOST.md`](../SELF_HOST.md)).
+`docker-publish.yml` deploys Local (see [`SELF_HOST.md`](../SELF_HOST.md)).
 
-- [ ] Check the job: Local rendered a page, the gateway rolled, the old stack is gone, and a `/v2/scrape` through the public gateway answers with `x-hybrid-firecrawl-backend: self-hosted`.
+- [ ] Check the job: Local rendered a page, the gateway rolled, and a `/v2/scrape` through the public gateway answers with `x-hybrid-firecrawl-backend: self-hosted`.
 - [ ] Set `HEALTH_PROBE_URL` in `FIRECRAWL_LOCAL_ENV_FILE` to a public page you control.
-- [ ] Once sure there is no going back, delete the `FIRECRAWL_ENV_FILE` secret and remove `retire-old` from `deploy/firecrawl-local/deploy.sh`, its test and the workflow.
 - [ ] Run at least 60 minutes of steady load, and compare output on your own URLs.
 - [ ] Run `local-refresh` once by hand and read its log; re-enable its schedule if GitHub disables it.
 - [ ] Recreate Local when only `seccomp_profile.json` changes: Compose does not see it, so `start` keeps the old container.
 - [ ] Let `build-local` rebuild only on a real not-found answer: any `imagetools inspect` error now overwrites the content tag.
 - [ ] Let the sandbox check of `deploy.sh` also require a Chrome process, as `smoke-test.sh` does.
+- [ ] Redraw `assets/gateway-architecture.png`: it still says Self-hosted Firecrawl and shows Vercel.
 
 ## After the first rolling production deploy
 

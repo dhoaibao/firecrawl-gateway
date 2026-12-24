@@ -2,7 +2,7 @@ name: local-refresh
 
 # Rebuilds the Firecrawl Local image with a fresh apt layer, for Chromium's security fixes,
 # and swaps it in on the server when its Debian packages changed. It does nothing until
-# docker-publish.yml has deployed Local, and touches no gateway file, image or old stack.
+# docker-publish.yml has deployed Local, and touches no gateway file or image.
 # See SELF_HOST.md.
 
 on:

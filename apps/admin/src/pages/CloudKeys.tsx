@@ -85,7 +85,7 @@ function ApiKeyRow({
             <SelectTrigger
               className="h-7 w-[7.5rem] text-xs"
               aria-label={`Role of key ${maskKey(row.key)}`}
-              title="Cloud keys serve Cloud traffic. Fallback keys are used in hybrid mode only when self-hosted cannot answer."
+              title="Cloud keys serve Cloud traffic. Fallback keys are used in hybrid mode only when Firecrawl Local cannot answer."
             >
               <SelectValue />
             </SelectTrigger>
@@ -350,8 +350,8 @@ export default function CloudKeys() {
             credits. It tries the remaining keys on rate limits or auth errors.
           </p>
           <p className="text-sm text-muted-foreground">
-            Roles only matter in hybrid mode: Cloud keys are used first, self-hosted takes over when
-            their credit runs out, and Fallback keys step in only when self-hosted cannot answer.
+            Roles only matter in hybrid mode: Cloud keys are used first, Firecrawl Local takes over
+            when their credit runs out, and Fallback keys step in only when Local cannot answer.
             Every other route mode uses all keys regardless of role.
           </p>
           <div className="flex gap-2">

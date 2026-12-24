@@ -241,7 +241,7 @@ jobs:
           fi
           printf '%s' "$GHCR_TOKEN" | ssh deploy "docker login ghcr.io -u '$GHCR_USER' --password-stdin"
 
-      # The self-hosted backend (deploy/firecrawl-local), started first so its docker network
+      # Firecrawl Local (deploy/firecrawl-local), started first so its docker network
       # exists for the gateway, and proven by a render before the gateway is touched. `up -d`
       # is a no-op while the image, compose file and secret are unchanged, so queued crawl
       # jobs are not lost on a gateway-only deploy. A rollback leaves it alone.
@@ -333,14 +333,6 @@ jobs:
             exit 1
           fi
           REMOTE
-
-      # A stack left in DEPLOY_PATH/firecrawl, which this repository no longer ships, goes down
-      # only after the gateway is ready and reaches Local with its token. Later runs find nothing.
-      - name: Remove the old Firecrawl stack
-        if: >-
-          steps.fresh.outputs.stale != 'true' && github.event_name == 'push'
-          && env.FIRECRAWL_LOCAL_ENV_FILE != ''
-        run: ssh -n deploy "bash '$DEPLOY_PATH/firecrawl-local/deploy.sh' retire-old"
 
       - name: Log out of GHCR
         if: always() && steps.login.outcome == 'success'

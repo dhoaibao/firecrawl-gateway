@@ -175,7 +175,7 @@ export class MetricsService {
     return { total, fallbacks };
   }
 
-  /** The self-hosted circuit's current state as last reported by the breaker. */
+  /** The Local circuit's current state as last reported by the breaker. */
   circuitStateNow(): "closed" | "half-open" | "open" {
     return this.currentCircuit;
   }
@@ -196,7 +196,7 @@ export class MetricsService {
     }
   }
 
-  /** Records the self-hosted circuit entering `state`. Never throws. */
+  /** Records the Local circuit entering `state`. Never throws. */
   recordCircuitTransition(state: "closed" | "half-open" | "open"): void {
     this.currentCircuit = state;
     try {

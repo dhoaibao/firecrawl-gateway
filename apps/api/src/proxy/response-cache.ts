@@ -72,7 +72,7 @@ export function cacheLookupFor(input: CacheEligibilityInput): CacheLookup | null
   if (input.method !== "POST" || !SCRAPE_PATH.test(input.path)) return null;
   // The key is scoped to the virtual API key, so entries are never shared across clients.
   if (!input.apiKeyId) return null;
-  // Only requests that would spend Cloud credits benefit; self-hosted is free.
+  // Only requests that would spend Cloud credits benefit; Local is free.
   if (input.initialBackend !== "cloud" || input.needsCloud.required) return null;
   if (input.privacy.hasSensitiveHeaders || input.privacy.hasPrivateTargetUrl) return null;
   const cacheControl = String(input.headers["cache-control"] ?? "").toLowerCase();
