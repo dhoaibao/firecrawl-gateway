@@ -61,7 +61,9 @@ jobs:
         run: bun run build
 
       - name: Check deploy scripts
-        run: shellcheck deploy/gateway/deploy.sh deploy/gateway/test-rollout.sh
+        run: >-
+          shellcheck deploy/gateway/deploy.sh deploy/gateway/test-rollout.sh
+          deploy/firecrawl-local/deploy.sh deploy/firecrawl-local/test-deploy.sh
 
       # Catches a broken Compose file on the pull request instead of during the deploy.
       # Placeholders stand in for the values the server provides; nothing is started.
@@ -70,8 +72,6 @@ jobs:
           cp deploy/gateway/.env.example deploy/gateway/.env
           IMAGE_PREFIX=ghcr.io/example/firecrawl-gateway IMAGE_TAG=ci POSTGRES_PASSWORD=ci \
             docker compose -f deploy/gateway/docker-compose.yml config --quiet
-          docker compose -f deploy/firecrawl/docker-compose.yml \
-            --env-file deploy/firecrawl/.env.example config --quiet
           FIRECRAWL_LOCAL_TOKEN=ci-placeholder-token \
             docker compose -f deploy/firecrawl-local/docker-compose.yml \
             --env-file deploy/firecrawl-local/.env.example config --quiet

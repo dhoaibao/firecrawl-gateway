@@ -6,7 +6,7 @@ This document is a lightweight checklist for an authorized maintainer preparing 
 
 - The repository contains two independently deployable apps: `apps/api` (server that production runs on Bun) and `apps/admin` (static SPA).
 - `deploy.yml` runs CI (typecheck, lint, format check, test, build) for pull requests. `docker-publish.yml` runs the same checks on pushes to `main` and, only if they pass, builds and publishes the images to GHCR and deploys them over SSH with `deploy/gateway/deploy.sh`, which applies pending Prisma migrations. A manual rollback re-run with an earlier tag skips the checks. Neither publishes GitHub releases.
-- Firecrawl Cloud is an external service. A repository release does not create or upgrade it. The deploy workflow recreates the self-hosted Firecrawl stack from `deploy/firecrawl` only when its compose file or the `FIRECRAWL_ENV_FILE` secret changed (see [`SELF_HOST.md`](SELF_HOST.md)). The gateway's PostgreSQL runs in the `deploy/gateway` stack; a deploy keeps its `postgres_data` volume and does not change its major version.
+- Firecrawl Cloud is an external service. A repository release does not create or upgrade it. The deploy workflow recreates Firecrawl Local from `deploy/firecrawl-local` only when its image, compose file or the `FIRECRAWL_LOCAL_ENV_FILE` secret changed, and the weekly refresh when its Debian packages changed (see [`SELF_HOST.md`](SELF_HOST.md)). The gateway's PostgreSQL runs in the `deploy/gateway` stack; a deploy keeps its `postgres_data` volume and does not change its major version.
 
 ## Prepare the release
 
@@ -49,7 +49,7 @@ The exact version, tag, and release are decisions for the maintainer; this check
 - Confirm the `maintenance` container logged a successful call (`docker compose logs maintenance`) and review logs without exposing secrets.
 - Check the deployed `IMAGE_TAG` (`sha-<7 hex>`) matches the intended commit; roll back by re-running the workflow manually with an earlier tag.
 
-Green GitHub checks do not prove that either app deployed successfully or that the self-hosted Firecrawl stack, Firecrawl Cloud, or PostgreSQL container configuration is correct.
+Green GitHub checks do not prove that either app deployed successfully or that the self-hosted Firecrawl Local, Firecrawl Cloud, or PostgreSQL container configuration is correct.
 
 ## Prisma migrations are separate
 

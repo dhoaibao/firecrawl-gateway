@@ -6,6 +6,8 @@ All notable repository changes are documented here. This file follows the struct
 
 ### Added
 
+- With the `FIRECRAWL_LOCAL_ENV_FILE` secret set, `docker-publish.yml` publishes a Firecrawl Local image to GHCR, deploys it, requires a real render, points the gateway at it, and only then takes down a self-hosted stack left in `DEPLOY_PATH/firecrawl`. A manual rollback keeps the gateway on Local and leaves Local alone.
+- `.github/workflows/local-refresh.yml` rebuilds the Local image weekly and swaps it in when its Debian packages changed and it rendered a page in a trial container; a failure after the swap restores the previous image.
 - `deploy/firecrawl-local/`: a one-container Firecrawl Local 0.1.1 stack on trial, with Cloud off, a required token, Chrome's sandbox, a health check that renders a real page, optional restart, and a smoke test. CI validates its Compose file.
 - Optional `FIRECRAWL_SELF_HOSTED_TOKEN`: the gateway sends it as a Bearer token to the self-hosted backend only, in place of the client's `Authorization` header. Unset or blank keeps the previous headers; a value shorter than 16 printable ASCII characters or containing whitespace stops startup.
 - Contributor, security, conduct, support, issue-reporting, and pull-request guidance.
@@ -15,6 +17,9 @@ All notable repository changes are documented here. This file follows the struct
 
 ### Changed
 
+- **Breaking:** `deploy/firecrawl` (the five-service self-hosted Firecrawl stack) is removed, with its `FIRECRAWL_ENV_FILE` deploy step. Firecrawl Local serves only `/v2`, needs a token, and has no `/v2/search`. To go back, revert this change (see **Going back** in `SELF_HOST.md`).
+- Firecrawl Local renders every page by default (`FIRECRAWL_LOCAL_BROWSER=always`) and restarts after 3 failed health checks.
+- `deploy.sh` refuses a gateway image that cannot send `FIRECRAWL_SELF_HOSTED_TOKEN` while a token is set.
 - Leaving Configure or Cloud API Keys with unsaved edits, by a sidebar link, the browser's Back button or Logout, now asks before discarding them; a Cloud key typed but not yet added counts. The admin uses React Router's data router for this.
 - The dashboard's Request Volume chart is drawn by time: 24 equal spans from the oldest loaded request to the last update (to the newest match when a custom date leaves today out), with start and end times, instead of groups of four requests in which everything past the newest 180 was dropped.
 - The admin dashboard switches pages on the sidebar click: it fetches the other pages' code right after sign-in, and shows a loader at once if a page has not arrived yet, instead of leaving the previous page on screen.

@@ -159,6 +159,15 @@ stop_first() {
 # while the running stack is still up, instead of after it has been stopped.
 compose --profile tools run --rm -T --no-deps migrate bun --version
 
+# An image from before FIRECRAWL_SELF_HOSTED_TOKEN would start and then have every request
+# refused by a backend that requires it. The shell inside the container expands the variables.
+# shellcheck disable=SC2016
+if ! compose --profile tools run --rm -T --no-deps migrate \
+  sh -c '[ -z "$FIRECRAWL_SELF_HOSTED_TOKEN" ] || grep -rqs FIRECRAWL_SELF_HOSTED_TOKEN dist'; then
+  echo "deploy: this image cannot send FIRECRAWL_SELF_HOSTED_TOKEN; deploy a newer tag"
+  exit 1
+fi
+
 check_rollable
 if [[ -z $reason ]]; then
   echo "deploy: rolling the gateway"

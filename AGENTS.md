@@ -4,7 +4,7 @@
 
 ## Repository Purpose
 
-This Bun-workspace Turborepo ships an independently deployable NestJS/Fastify gateway API and root-hosted React/Vite admin dashboard for Firecrawl and PostgreSQL. `deploy/gateway/docker-compose.yml` runs the gateway's own PostgreSQL (`postgres` service, `postgres_data` volume) and `deploy/firecrawl/docker-compose.yml` is the Docker Compose stack for the self-hosted Firecrawl backend (Firecrawl Cloud stays external). `deploy/firecrawl-local/` is a one-container Firecrawl Local alternative on trial (`/v2` only, built from crates.io, not deployed by any workflow); `deploy/firecrawl-local/smoke-test.sh` builds and checks it, and CI only validates its Compose file.
+This Bun-workspace Turborepo ships an independently deployable NestJS/Fastify gateway API and root-hosted React/Vite admin dashboard for Firecrawl and PostgreSQL. `deploy/gateway/docker-compose.yml` runs the gateway's own PostgreSQL (`postgres` service, `postgres_data` volume) and `deploy/firecrawl-local/` is the self-hosted backend: one Firecrawl Local container (`/v2` only, built from crates.io; Firecrawl Cloud stays external). `docker-publish.yml` deploys it and `.github/workflows/local-refresh.yml` rebuilds it weekly, both through `deploy/firecrawl-local/deploy.sh`. After changing `deploy.sh` or the Compose file there, run `test-deploy.sh start|env|retire|refresh` (local Docker, stub images) and `smoke-test.sh` (real image); CI only validates the Compose file and runs shellcheck.
 
 ## Project Operating Guide
 
@@ -27,7 +27,7 @@ This Bun-workspace Turborepo ships an independently deployable NestJS/Fastify ga
 
 ### Project-specific boundaries
 
-- Firecrawl Cloud is an external deployment prerequisite; the self-hosted Firecrawl comes from `deploy/firecrawl` and the gateway's PostgreSQL from `deploy/gateway`. Outside that Docker deployment (local development), `DATABASE_URL` points at any PostgreSQL you provide. Passing GitHub Actions checks (`.github/workflows/deploy.yml`) are not deployment evidence; deployment is `docker-publish.yml`, which runs those checks first.
+- Firecrawl Cloud is an external deployment prerequisite; the self-hosted Firecrawl Local comes from `deploy/firecrawl-local` and the gateway's PostgreSQL from `deploy/gateway`. Outside that Docker deployment (local development), `DATABASE_URL` points at any PostgreSQL you provide. Passing GitHub Actions checks (`.github/workflows/deploy.yml`) are not deployment evidence; deployment is `docker-publish.yml`, which runs those checks first.
 - The post-baseline single-admin migration deletes existing users, virtual API keys, and audit logs before removing user ownership. It needs a migration-capable direct PostgreSQL connection; see `RELEASING.md` before merging or applying it.
 - The API forwards request bodies as UTF-8, so it is intended for UTF-8 JSON rather than binary or Latin-1 payloads. Audit logs are stored only in PostgreSQL.
 - Routing modes and Cloud requirements are decided in `apps/api/src/proxy/policy.ts`; sensitive headers, cookies, and private target URLs restrict fallback.

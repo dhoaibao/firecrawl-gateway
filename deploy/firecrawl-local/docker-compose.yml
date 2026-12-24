@@ -1,8 +1,8 @@
-# Firecrawl Local: one container that serves the Firecrawl v2 API (scrape, crawl, map), in
-# place of the five services of deploy/firecrawl. It runs beside that stack on its own network
-# and port. Setup, limits and switching the gateway over: ../../SELF_HOST.md.
+# Firecrawl Local: one container that serves the Firecrawl v2 API (scrape, crawl, map), the
+# gateway's self-hosted backend. The workflows deploy it with deploy.sh. Setup and limits:
+# ../../SELF_HOST.md.
 #
-# Usage (from this directory):
+# Usage by hand (from this directory):
 #   cp .env.example .env   # set FIRECRAWL_LOCAL_TOKEN
 #   docker compose up -d --build --wait
 
@@ -22,10 +22,10 @@ services:
       # "off" keeps every request on this machine. The default would send search queries and
       # the URLs of pages that block this machine to Firecrawl Cloud.
       FIRECRAWL_CLOUD: "off"
-      FIRECRAWL_LOCAL_BROWSER: ${FIRECRAWL_LOCAL_BROWSER:-auto}
+      FIRECRAWL_LOCAL_BROWSER: ${FIRECRAWL_LOCAL_BROWSER:-always}
       HEALTH_PROBE_URL: ${HEALTH_PROBE_URL:-https://quotes.toscrape.com/js/}
       HEALTH_PROBE_INTERVAL_SECONDS: ${HEALTH_PROBE_INTERVAL_SECONDS:-300}
-      HEALTH_RESTART_AFTER_FAILURES: ${HEALTH_RESTART_AFTER_FAILURES:-0}
+      HEALTH_RESTART_AFTER_FAILURES: ${HEALTH_RESTART_AFTER_FAILURES:-3}
       HEALTH_PROBE_TIMEOUT_SECONDS: ${HEALTH_PROBE_TIMEOUT_SECONDS:-30}
     ports:
       - "127.0.0.1:${FIRECRAWL_LOCAL_PORT:-3012}:3002"

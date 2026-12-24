@@ -3,7 +3,7 @@
 ## Requirements
 
 - Bun 1.5+
-- Docker with Compose, to run the self-hosted Firecrawl from `deploy/firecrawl` (see [`SELF_HOST.md`](SELF_HOST.md)); optional if you only use Firecrawl Cloud
+- Docker with Compose, to run Firecrawl Local from `deploy/firecrawl-local` (see [`SELF_HOST.md`](SELF_HOST.md)); optional if you only use Firecrawl Cloud
 - A PostgreSQL database for local development (the Docker deployment in `deploy/gateway` runs its own)
 
 ## Local development
@@ -17,7 +17,7 @@ bun run db:migrate
 bun run dev
 ```
 
-To use the self-hosted backend, start it with `cd deploy/firecrawl && cp .env.example .env && docker compose up -d`. The gateway reaches it at `http://127.0.0.1:3002` by default (`FIRECRAWL_SELF_HOSTED_URL`), with no admin configuration. For a lighter, one-container backend that is still on trial, see **Firecrawl Local** in [`SELF_HOST.md`](SELF_HOST.md).
+To use the self-hosted backend, start Firecrawl Local with `cd deploy/firecrawl-local && cp .env.example .env`, set `FIRECRAWL_LOCAL_TOKEN` (`openssl rand -hex 32`), then `docker compose up -d --build --wait`. In the API's `.env` set `FIRECRAWL_SELF_HOSTED_URL=http://127.0.0.1:3012` and `FIRECRAWL_SELF_HOSTED_TOKEN` to the same token; there is no admin setting for it. Local serves only the `/v2` API.
 
 Run the admin independently with `cd apps/admin && bun run dev`, using `VITE_API_BASE_URL=http://localhost:8080`.
 

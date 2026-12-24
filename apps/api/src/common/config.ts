@@ -150,7 +150,8 @@ export const configSchema = z
     cloudBaseUrl: urlString
       .default("https://api.firecrawl.dev")
       .transform((value) => value.replace(/\/+$/, "")),
-    // Firecrawl from deploy/firecrawl/docker-compose.yml (published on 127.0.0.1:3002 by default).
+    // The self-hosted backend. 3002 is upstream Firecrawl's port; deploy/firecrawl-local publishes
+    // on 3012.
     selfHostedBaseUrl: urlString
       .default("http://127.0.0.1:3002")
       .transform((value) => value.replace(/\/+$/, "")),

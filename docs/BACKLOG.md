@@ -10,26 +10,24 @@ Commit `c84dbf7` moves the production API from Node.js 22 to Bun 1.5.0. Local ch
 
 To roll back, see **Rollback** in [`SELF_HOST.md`](../SELF_HOST.md).
 
-## Trial Firecrawl Local in place of the self-hosted stack
+## After the first production deploy of Firecrawl Local
 
-`deploy/firecrawl-local/` and the gateway token exist; **Firecrawl Local** in [`SELF_HOST.md`](../SELF_HOST.md) has the runbook.
+`docker-publish.yml` deploys Local and removes the old stack (see [`SELF_HOST.md`](../SELF_HOST.md)).
 
-- [ ] Deploy Local from `docker-publish.yml`; a push does not deploy it today. Publish its image to GHCR, add a deploy step gated on a `FIRECRAWL_LOCAL_ENV_FILE` secret that runs before the gateway step and stops the deploy if Local is not healthy, and handle a rollback to a tag that has no Local image.
-- [ ] Run at least 60 minutes of steady load, and compare output on your own URLs (only Firecrawl's pages were compared).
-- [ ] Choose `FIRECRAWL_LOCAL_BROWSER`: `auto` is faster but misses content that JavaScript adds.
-- [ ] Before real traffic, set `HEALTH_RESTART_AFTER_FAILURES` and a public probe page you control.
-- [ ] After switching, stop `deploy/firecrawl` and remove the `FIRECRAWL_ENV_FILE` secret, then decide whether to delete that stack.
+- [ ] Check the job: Local rendered a page, the gateway rolled, the old stack is gone, and a `/v2/scrape` through the public gateway answers with `x-hybrid-firecrawl-backend: self-hosted`.
+- [ ] Set `HEALTH_PROBE_URL` in `FIRECRAWL_LOCAL_ENV_FILE` to a public page you control.
+- [ ] Once sure there is no going back, delete the `FIRECRAWL_ENV_FILE` secret and remove `retire-old` from `deploy/firecrawl-local/deploy.sh`, its test and the workflow.
+- [ ] Run at least 60 minutes of steady load, and compare output on your own URLs.
+- [ ] Run `local-refresh` once by hand and read its log; re-enable its schedule if GitHub disables it.
+- [ ] Recreate Local when only `seccomp_profile.json` changes: Compose does not see it, so `start` keeps the old container.
+- [ ] Let `build-local` rebuild only on a real not-found answer: any `imagetools inspect` error now overwrites the content tag.
+- [ ] Let the sandbox check of `deploy.sh` also require a Chrome process, as `smoke-test.sh` does.
 
 ## After the first rolling production deploy
 
 The first deploy that ran `deploy.sh` (`87535dd`, 2026-12-23) rolled the gateway.
 
 - [ ] Watch the next one too. The job log says `deploy: rolling the gateway` or `deploy: stopping first:` with the reason; expect a roll unless a migration is pending. A deploy that follows a rollback to an image from before `49b51e7` stops first.
-
-## Upgrade the self-hosted Firecrawl stack
-
-- [ ] After the deploy that pins `playwright-service`, check on the server that it runs `sha-2728749372ee` (`docker compose ps` in `$DEPLOY_PATH/firecrawl`). A `PLAYWRIGHT_SERVICE_VERSION` in the `FIRECRAWL_ENV_FILE` secret overrides the pin.
-- [ ] Before raising `FIRECRAWL_VERSION` from 2.11.489, check whether clients still use `/v1`: 2.11.987 serves only `/v2`, without `/v2/extract`. The readiness check in `SELF_HOST.md` and the Compose header also moves from `/v0/health/readiness` to `/health/readiness`.
 
 ## Move to the next Bun 1.5.x release
 

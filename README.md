@@ -1,12 +1,12 @@
 # Firecrawl Gateway
 
-Firecrawl Gateway is an independently deployed gateway for operators who use Firecrawl Cloud, a self-hosted Firecrawl run from this repository's Docker Compose stack, or both. It provides one API boundary for compatible Firecrawl requests, routing controls, global virtual API keys, and an operator dashboard for settings and audit data.
+Firecrawl Gateway is an independently deployed gateway for operators who use Firecrawl Cloud, a self-hosted Firecrawl Local run from this repository, or both. It provides one API boundary for compatible Firecrawl requests, routing controls, global virtual API keys, and an operator dashboard for settings and audit data.
 
-This repository is a separate gateway application, not Firecrawl or PostgreSQL, and claims no official affiliation. It ships a Docker Compose stack in [`deploy/firecrawl`](deploy/firecrawl/docker-compose.yml) for self-hosting Firecrawl, and a gateway stack in [`deploy/gateway`](deploy/gateway/docker-compose.yml) that includes the gateway's own PostgreSQL container, but does not host Firecrawl Cloud. Upstream availability, feature compatibility, account access, and billing for Cloud remain the responsibility of that external service.
+This repository is a separate gateway application, not Firecrawl or PostgreSQL, and claims no official affiliation. It ships a one-container [Firecrawl Local](deploy/firecrawl-local/docker-compose.yml) stack as its self-hosted backend, and a gateway stack in [`deploy/gateway`](deploy/gateway/docker-compose.yml) that includes the gateway's own PostgreSQL container, but does not host Firecrawl Cloud. Upstream availability, feature compatibility, account access, and billing for Cloud remain the responsibility of that external service.
 
 ## Why this exists
 
-Keep Firecrawl-compatible clients pointed at one gateway origin while deciding where eligible work runs: the self-hosted Firecrawl from `deploy/firecrawl`, Firecrawl Cloud, or a policy-controlled fallback. It issues `fc_`-prefixed virtual API keys, lets the single administrator configure Cloud keys and routing from a dashboard, and records outcomes in PostgreSQL-backed audit data. It is not a promise of full upstream feature parity: Cloud-managed requests still need Cloud, and sensitive or private requests face stricter fallback rules.
+Keep Firecrawl-compatible clients pointed at one gateway origin while deciding where eligible work runs: the self-hosted Firecrawl Local from `deploy/firecrawl-local`, Firecrawl Cloud, or a policy-controlled fallback. It issues `fc_`-prefixed virtual API keys, lets the single administrator configure Cloud keys and routing from a dashboard, and records outcomes in PostgreSQL-backed audit data. It is not a promise of full upstream feature parity: Cloud-managed requests still need Cloud, and sensitive or private requests face stricter fallback rules.
 
 ## Architecture
 
@@ -17,7 +17,7 @@ The Bun-workspace Turborepo contains two independently deployable apps:
 
 ![Firecrawl Gateway architecture](assets/gateway-architecture.png)
 
-The gateway calls the self-hosted Firecrawl (this repository's Docker Compose stack) directly at `FIRECRAWL_SELF_HOSTED_URL`, which defaults to `http://127.0.0.1:3002`; it is not an admin setting. If that backend requires a Bearer token, set the optional `FIRECRAWL_SELF_HOSTED_TOKEN` (at least 16 printable ASCII characters without whitespace): the gateway sends it to the self-hosted backend only, in place of the client's `Authorization` header. [`deploy/firecrawl-local`](deploy/firecrawl-local/docker-compose.yml) is a one-container alternative on trial, set up as described in [`SELF_HOST.md`](SELF_HOST.md). Cloud API keys are encrypted in PostgreSQL. PostgreSQL is also the source for global settings, API keys, audit logs, and shared rate-limit state; the repository does not add a file-based audit store.
+The gateway calls the self-hosted backend (Firecrawl Local, `/v2` only) directly at `FIRECRAWL_SELF_HOSTED_URL`, which defaults to `http://127.0.0.1:3002`; it is not an admin setting. If that backend requires a Bearer token, set the optional `FIRECRAWL_SELF_HOSTED_TOKEN` (at least 16 printable ASCII characters without whitespace): the gateway sends it to the self-hosted backend only, in place of the client's `Authorization` header. Firecrawl Local requires the token; it is set up as described in [`SELF_HOST.md`](SELF_HOST.md). Cloud API keys are encrypted in PostgreSQL. PostgreSQL is also the source for global settings, API keys, audit logs, and shared rate-limit state; the repository does not add a file-based audit store.
 
 ## Routing and operational boundaries
 
@@ -55,7 +55,7 @@ Follow [`QUICKSTART.md`](QUICKSTART.md) for local development and the Docker/GHC
 ## Documentation
 
 - [`QUICKSTART.md`](QUICKSTART.md) — local development and running the API and admin
-- [`SELF_HOST.md`](SELF_HOST.md) — self-hosted Firecrawl (Docker Compose), GHCR deployment, and PostgreSQL configuration
+- [`SELF_HOST.md`](SELF_HOST.md) — Firecrawl Local, GHCR deployment, and PostgreSQL configuration
 - [`apps/api/README.md`](apps/api/README.md) — API routes and Prisma operations
 - [`docs/DESIGN.md`](docs/DESIGN.md) — admin UI design rules
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — development and pull request guidance

@@ -1,0 +1,140 @@
+name: local-refresh
+
+# Rebuilds the Firecrawl Local image with a fresh apt layer, for Chromium's security fixes,
+# and swaps it in on the server when its Debian packages changed. It does nothing until
+# docker-publish.yml has deployed Local, and touches no gateway file, image or old stack.
+# See SELF_HOST.md.
+
+on:
+  schedule:
+    # Sunday 19:17 UTC. Off the hour, when GitHub delays or drops fewer scheduled runs.
+    - cron: "17 19 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  refresh:
+    name: Refresh Firecrawl Local
+    runs-on: ubuntu-latest
+    environment: production
+    # Its own group: GitHub keeps one pending run per group, so sharing deploy-production
+    # could drop a waiting deploy. The lock on the server serialises the two.
+    concurrency:
+      group: local-refresh
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      packages: write
+    env:
+      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
+      # Only whether it is set: no action needs the secret itself.
+      USES_LOCAL: ${{ secrets.FIRECRAWL_LOCAL_ENV_FILE != '' }}
+    steps:
+      - name: No Firecrawl Local secret
+        if: env.USES_LOCAL != 'true'
+        run: echo "::notice::FIRECRAWL_LOCAL_ENV_FILE is not set; nothing to refresh"
+
+      - uses: actions/checkout@v7
+        if: env.USES_LOCAL == 'true'
+
+      - name: Configure SSH
+        if: env.USES_LOCAL == 'true'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PORT: ${{ secrets.SSH_PORT }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          if ! [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::DEPLOY_PATH must be an absolute path of letters, digits and . _ / -"
+            exit 1
+          fi
+          port="${SSH_PORT:-22}"
+          if ! [[ "$port" =~ ^[0-9]+$ ]]; then
+            echo "::error::SSH_PORT must be numeric"
+            exit 1
+          fi
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          cat > ~/.ssh/config <<EOF
+          Host deploy
+            HostName $SSH_HOST
+            User $SSH_USER
+            Port $port
+            IdentityFile ~/.ssh/deploy_key
+            IdentitiesOnly yes
+            StrictHostKeyChecking yes
+          EOF
+
+      - id: state
+        name: Check that Local is deployed
+        if: env.USES_LOCAL == 'true'
+        env:
+          # The same name docker-publish.yml gives the image.
+          LOCAL_HASH: ${{ hashFiles('deploy/firecrawl-local/Dockerfile', 'deploy/firecrawl-local/healthcheck.sh') }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          state="$(ssh -n deploy "if [ -f '$DEPLOY_PATH/firecrawl-local/verified' ]; then echo proven; else echo unused; fi")"
+          if [ "$state" != proven ]; then
+            echo "::notice::Firecrawl Local has not been deployed yet; nothing to refresh"
+            exit 0
+          fi
+          {
+            echo "proven=true"
+            echo "image=ghcr.io/${REPO,,}-firecrawl-local:src-${LOCAL_HASH::12}"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-buildx-action@v4
+        if: steps.state.outputs.proven == 'true'
+
+      - uses: docker/login-action@v4
+        if: steps.state.outputs.proven == 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v7
+        if: steps.state.outputs.proven == 'true'
+        with:
+          context: deploy/firecrawl-local
+          push: true
+          tags: ${{ steps.state.outputs.image }}-next
+          no-cache-filters: runtime
+          cache-from: type=gha,scope=firecrawl-local
+          cache-to: type=gha,mode=max,scope=firecrawl-local
+
+      - name: Pull the rebuilt image on the server
+        if: steps.state.outputs.proven == 'true'
+        env:
+          IMAGE: ${{ steps.state.outputs.image }}
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          # A login of its own, so that logging out cannot break a deploy that is pulling.
+          printf '%s' "$GHCR_TOKEN" | ssh deploy "set -e
+            config=\$(mktemp -d)
+            trap 'rm -r \"\$config\"' EXIT
+            docker --config \"\$config\" login ghcr.io -u '$GHCR_USER' --password-stdin
+            docker --config \"\$config\" pull -q '$IMAGE-next'"
+
+      - name: Swap it in if its packages changed
+        if: steps.state.outputs.proven == 'true'
+        env:
+          IMAGE: ${{ steps.state.outputs.image }}
+        run: |
+          set -euo pipefail
+          ssh -n deploy "bash '$DEPLOY_PATH/firecrawl-local/deploy.sh' refresh '$IMAGE-next'" |
+            tee refresh.log
+          # The tag that deploys pull moves only to an image proven on the server.
+          if grep -qx 'deploy: refreshed' refresh.log; then
+            docker buildx imagetools create -t "$IMAGE" "$IMAGE-next"
+          fi

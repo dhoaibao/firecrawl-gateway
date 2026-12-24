@@ -2,9 +2,10 @@
 # The workflow uploads this file and writes .env (ENV_FILE secret plus IMAGE_PREFIX
 # and IMAGE_TAG) next to it. Copy .env.example for a manual run.
 #
-# The gateway joins the Firecrawl stack's network (deploy/firecrawl) so
-# FIRECRAWL_SELF_HOSTED_URL can be http://api:3002. Start that stack first, or
-# create the network yourself: docker network create firecrawl_backend
+# The gateway joins the network named by FIRECRAWL_NETWORK. For Firecrawl Local
+# (deploy/firecrawl-local, which the workflow sets up) that is firecrawl-local_default,
+# with FIRECRAWL_SELF_HOSTED_URL=http://firecrawl-local:3002. Without a self-hosted
+# backend, create the default network yourself: docker network create firecrawl_backend
 #
 # The gateway's PostgreSQL runs in this stack (service `postgres`, data in the
 # `postgres_data` volume). DATABASE_URL is built below from POSTGRES_USER,

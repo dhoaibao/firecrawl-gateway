@@ -105,7 +105,7 @@ wait_for "the unhealthy state" 90 is_unhealthy
 sleep 10
 [[ $(inspect '{{.RestartCount}} {{.State.Running}}') == "0 true" ]] ||
   die "the container was restarted although auto-restart is off"
-pass "a hung server is reported unhealthy and not restarted by default"
+pass "a hung server is reported unhealthy and not restarted with auto-restart off"
 
 export HEALTH_RESTART_AFTER_FAILURES=1
 up --force-recreate || die "the stack did not become healthy with auto-restart on"

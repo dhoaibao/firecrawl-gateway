@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Tests deploy.sh against a disposable copy of the gateway stack: its own project name,
-# subnet, network, port (18080-18085) and image tags, with a mock in place of Firecrawl. It
+# subnet, network, port (18080-18086) and image tags, with a mock in place of Firecrawl. It
 # builds the images from this checkout and removes everything it started. Different scenarios
 # can run at the same time. Needs Docker, Bun and curl.
 #
-# Usage: test-rollout.sh roll|broken|migrate|rollback|recover|drop
+# Usage: test-rollout.sh roll|broken|migrate|rollback|recover|drop|switch
 set -euo pipefail
 
-scenario=${1:?usage: test-rollout.sh roll|broken|migrate|rollback|recover|drop}
+scenario=${1:?usage: test-rollout.sh roll|broken|migrate|rollback|recover|drop|switch}
 src=$(cd "$(dirname "$0")" && pwd)
 repo=$(cd "$src/../.." && pwd)
 case $scenario in
@@ -17,6 +17,7 @@ migrate) slot=2 ;;
 rollback) slot=3 ;;
 recover) slot=4 ;;
 drop) slot=5 ;;
+switch) slot=6 ;;
 *)
   echo "unknown scenario: $scenario" >&2
   exit 2
@@ -26,6 +27,9 @@ prefix=fc-rollout-test-$scenario
 port=$((18080 + slot))
 work=$(mktemp -d)
 network=$prefix-firecrawl
+# The network and settings a switch to another backend brings.
+next_network=$prefix-local
+extra_env=
 load_pid=
 
 unset COMPOSE_FILE COMPOSE_PROFILES
@@ -36,12 +40,14 @@ compose() { (cd "$work" && docker compose "$@" </dev/null); }
 
 cleanup() {
   status=$?
+  # What a scenario never created must not stop the rest of the cleanup.
+  set +e
   [[ -n $load_pid ]] && kill "$load_pid" 2>/dev/null
   if [[ -f $work/test.env ]]; then
     compose --profile tools down --volumes --remove-orphans --timeout 5 >/dev/null 2>&1
   fi
   docker rm -f "$prefix-mock" >/dev/null 2>&1
-  docker network rm "$network" >/dev/null 2>&1
+  docker network rm "$network" "$next_network" >/dev/null 2>&1
   docker images --format '{{.Repository}}:{{.Tag}}' | grep "^$prefix-" |
     xargs -r docker image rm >/dev/null 2>&1
   rm -r "$work"
@@ -74,6 +80,8 @@ AUTH_ENABLED=false
 FIRECRAWL_KEYS_ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 CRON_SECRET=rollout-test
 EOF
+  # Appended last, so that they win, as the lines the workflow appends do.
+  [[ -z $extra_env ]] || printf '%s\n' "$extra_env" >>"$work/test.env.new"
   mv "$work/test.env.new" "$work/test.env"
 }
 
@@ -96,7 +104,9 @@ USER bun'
   image api hang "CMD [\"bun\", \"-e\", \"$serve\"]"
   image api mig "$add_migration"
   image api noswitch "LABEL variant=noswitch"
-  for tag in a b exit hang mig; do docker tag "$prefix-web:base" "$prefix-web:$tag"; done
+  # An image from before the gateway could send a token to the self-hosted backend.
+  image api notoken 'USER root\nRUN grep -rl FIRECRAWL_SELF_HOSTED_TOKEN dist | xargs sed -i s/FIRECRAWL_SELF_HOSTED_TOKEN/REMOVED_TOKEN/g\nUSER bun'
+  for tag in a b exit hang mig notoken; do docker tag "$prefix-web:base" "$prefix-web:$tag"; done
   # A web container from before the switch existed.
   image web noswitch 'USER root\nRUN sed -i /gateway-upstream/d /etc/nginx/conf.d/default.conf\nUSER 101'
 }
@@ -293,5 +303,31 @@ drop)
   grep -q 'deploy: waiting' "$work/deploy.log" || die "the second deploy did not wait"
   assert_single mig
   pass "a second deploy waits for the first"
+  ;;
+switch)
+  first_deploy a
+  # The same mock answers on the new network, so that its request counts stay in one place.
+  docker network create "$next_network" >/dev/null
+  docker network connect --alias local "$next_network" "$prefix-mock"
+  extra_env="FIRECRAWL_SELF_HOSTED_URL=http://local:3002
+FIRECRAWL_SELF_HOSTED_TOKEN=rollout-test-token-0123456789
+FIRECRAWL_NETWORK=$next_network"
+  start_load
+  deploy_ok b
+  assert_single b
+  stop_load
+  [[ $rolled_at != 0 ]] || die "the switch did not roll the gateway"
+  check_load || die "requests were lost during the switch"
+  switched=$(containers gateway)
+  networks=$(docker inspect -f '{{range $name, $_ := .NetworkSettings.Networks}}{{println $name}}{{end}}' "$switched")
+  grep -qx "$next_network" <<<"$networks" || die "the gateway did not join the new network"
+  grep -qx "$network" <<<"$networks" && die "the gateway is still on the old network"
+  pass "a switch of backend rolls the gateway without a lost request"
+
+  deploy notoken
+  [[ $deploy_status != 0 ]] || die "an image without token support was deployed with a token set"
+  [[ $(containers gateway) == "$switched" ]] || die "the running gateway was replaced"
+  wait_for "an answer through web" 30 probe
+  pass "an image without token support is refused while the gateway keeps serving"
   ;;
 esac
